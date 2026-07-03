@@ -119,6 +119,33 @@ function loadPersona(): PersonaKey {
   return raw && raw in PERSONAS ? (raw as PersonaKey) : "room";
 }
 
+function formatChatForCopy(messages: UIMessage[]): string {
+  const lines: string[] = [];
+  lines.push("# War Room Transcript");
+  lines.push(`Date: ${new Date().toLocaleString()}`);
+  lines.push("");
+
+  for (const m of messages) {
+    const text = m.parts
+      .filter((p) => p.type === "text")
+      .map((p) => (p as { text: string }).text)
+      .join("\n")
+      .trim();
+    if (!text) continue;
+
+    if (m.role === "user") {
+      lines.push(`**Jed:** ${text}`);
+    } else {
+      const firstLine = text.split("\n")[0].trim();
+      const nameMatch = firstLine.match(/^(Kaleb|Irony|Vee):/);
+      const label = nameMatch ? nameMatch[1] : "Assistant";
+      lines.push(`**${label}:** ${text}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
 function compactMessages(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => ({
     ...message,
