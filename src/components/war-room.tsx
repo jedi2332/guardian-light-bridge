@@ -201,6 +201,7 @@ export function WarRoom() {
   const [persona, setPersona] = useState<PersonaKey>(() => loadPersona());
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
+  const [copied, setCopied] = useState(false);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
