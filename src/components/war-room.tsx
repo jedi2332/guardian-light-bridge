@@ -284,7 +284,7 @@ export function WarRoom() {
       new DefaultChatTransport({
         api: "/api/chat",
         prepareSendMessagesRequest: ({ messages, body }) => ({
-          body: { messages, persona: personaRef.current, ...body },
+          body: { messages: trimForGateway(messages as UIMessage[]), persona: personaRef.current, ...body },
         }),
       }),
     []
