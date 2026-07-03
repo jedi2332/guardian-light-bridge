@@ -19,6 +19,8 @@ import {
   PromptInputButton,
   usePromptInputAttachments,
   PromptInputSubmit,
+  PromptInputProvider,
+  usePromptInputController,
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
@@ -69,7 +71,11 @@ const PERSONAS: Record<
 };
 
 const STORAGE_KEY = "war-room:messages:v1";
+const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
+const DB_NAME = "war-room-persistence";
+const DB_STORE = "state";
+const DB_MESSAGES_KEY = "messages";
 const INLINE_ATTACHMENT_LIMIT = 120_000;
 const INLINABLE_EXTENSIONS = new Set([
   ".sql",
@@ -102,18 +108,99 @@ function loadMessages(): UIMessage[] {
   }
 }
 
+function loadDraft(): string {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(DRAFT_KEY) ?? "";
+}
+
 function loadPersona(): PersonaKey {
   if (typeof window === "undefined") return "room";
   const raw = window.localStorage.getItem(PERSONA_KEY);
   return raw && raw in PERSONAS ? (raw as PersonaKey) : "room";
 }
 
+function compactMessages(messages: UIMessage[]): UIMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => {
+      if (part.type !== "file") return part;
+      if (typeof part.url === "string" && part.url.startsWith("data:") && part.url.length > 2_000) {
+        return { ...part, url: "" };
+      }
+      return part;
+    }),
+  }));
+}
+
+function openPersistenceDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open(DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(DB_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+async function readPersistedMessages(): Promise<UIMessage[]> {
+  if (typeof window === "undefined" || !("indexedDB" in window)) return [];
+  const db = await openPersistenceDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, "readonly");
+    const request = tx.objectStore(DB_STORE).get(DB_MESSAGES_KEY);
+    request.onsuccess = () => {
+      const value = request.result;
+      resolve(Array.isArray(value) ? (value as UIMessage[]) : []);
+    };
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => db.close();
+  });
+}
+
+async function writePersistedMessages(messages: UIMessage[]): Promise<void> {
+  if (typeof window === "undefined" || !("indexedDB" in window)) return;
+  const db = await openPersistenceDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, "readwrite");
+    tx.objectStore(DB_STORE).put(messages, DB_MESSAGES_KEY);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+async function clearPersistedMessages(): Promise<void> {
+  if (typeof window === "undefined" || !("indexedDB" in window)) return;
+  const db = await openPersistenceDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, "readwrite");
+    tx.objectStore(DB_STORE).delete(DB_MESSAGES_KEY);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
 export function WarRoom() {
   const initialRef = useRef<UIMessage[] | null>(null);
   if (initialRef.current === null) initialRef.current = loadMessages();
+  const initialDraftRef = useRef<string | null>(null);
+  if (initialDraftRef.current === null) initialDraftRef.current = loadDraft();
 
   const [persona, setPersona] = useState<PersonaKey>(() => loadPersona());
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [persistenceReady, setPersistenceReady] = useState(false);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -137,15 +224,36 @@ export function WarRoom() {
     transport,
   });
 
-  // Persist to localStorage
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    let cancelled = false;
+    readPersistedMessages()
+      .then((stored) => {
+        if (cancelled) return;
+        if (stored.length > 0) setMessages(stored);
+      })
+      .catch(() => {
+        /* browser storage unavailable */
+      })
+      .finally(() => {
+        if (!cancelled) setPersistenceReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setMessages]);
+
+  // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
+  useEffect(() => {
+    if (typeof window === "undefined" || !persistenceReady) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(messages));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactMessages(messages)));
     } catch {
       /* quota */
     }
-  }, [messages]);
+    void writePersistedMessages(messages).catch(() => {
+      /* browser storage unavailable */
+    });
+  }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
@@ -158,10 +266,10 @@ export function WarRoom() {
     setUploadError(null);
     const textWithAttachments = await addInlineAttachmentText(text, msg.files);
     const passthroughFiles = msg.files.filter((file) => !shouldInlineFile(file));
-    sendMessage({ text: textWithAttachments, files: passthroughFiles });
+    await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
-  const clearRoom = () => {
+  const clearRoom = async () => {
     if (typeof window === "undefined") return;
     const ok = window.confirm(
       "Wipe the whole War Room chat? This can't be undone."
@@ -169,6 +277,7 @@ export function WarRoom() {
     if (!ok) return;
     setMessages([]);
     window.localStorage.removeItem(STORAGE_KEY);
+    await clearPersistedMessages().catch(() => undefined);
   };
 
   const active = PERSONAS[persona];
@@ -289,38 +398,55 @@ export function WarRoom() {
       {/* Composer */}
       <div className="border-t border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto w-full max-w-4xl px-3 py-3 sm:px-4">
-          <PromptInput
-            onSubmit={handleSubmit}
-            onError={(err) => setUploadError(err.message)}
-            multiple
-            accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
-            maxFiles={10}
-            maxFileSize={20 * 1024 * 1024}
-          >
-            <ComposerAttachments />
-            <PromptInputTextarea
-              ref={textareaRef}
-              placeholder={`Talk to ${active.name}…`}
-            />
-            <PromptInputFooter>
-              <PromptInputTools>
-                <AttachButton />
-              </PromptInputTools>
-              <PromptInputSubmit status={status} disabled={isLoading} />
-            </PromptInputFooter>
-          </PromptInput>
+          <PromptInputProvider initialInput={initialDraftRef.current}>
+            <DraftPersistence />
+            <PromptInput
+              onSubmit={handleSubmit}
+              onError={(err) => setUploadError(err.message)}
+              multiple
+              accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
+              maxFiles={10}
+              maxFileSize={20 * 1024 * 1024}
+            >
+              <ComposerAttachments />
+              <PromptInputTextarea
+                ref={textareaRef}
+                placeholder={`Talk to ${active.name}…`}
+              />
+              <PromptInputFooter>
+                <PromptInputTools>
+                  <AttachButton />
+                </PromptInputTools>
+                <PromptInputSubmit status={status} disabled={isLoading} />
+              </PromptInputFooter>
+            </PromptInput>
+          </PromptInputProvider>
           {uploadError && (
             <p className="mt-2 text-center text-xs text-white" role="alert">
               {uploadError}
             </p>
           )}
           <p className="mt-2 text-center text-[10px] text-muted-foreground">
-            Saved to this browser. Won't disappear on refresh.
+            Drafts and chat are locked to this browser. Refresh won't wipe the room.
           </p>
         </div>
       </div>
     </div>
   );
+}
+
+function DraftPersistence() {
+  const { textInput } = usePromptInputController();
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (textInput.value.length === 0) {
+      window.localStorage.removeItem(DRAFT_KEY);
+      return;
+    }
+    window.localStorage.setItem(DRAFT_KEY, textInput.value);
+  }, [textInput.value]);
+
+  return null;
 }
 
 function ComposerAttachments() {
