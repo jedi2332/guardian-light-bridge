@@ -336,14 +336,38 @@ export function WarRoom() {
               </div>
             </div>
           </div>
-          <button
-            onClick={clearRoom}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
-            aria-label="Clear conversation"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                const transcript = formatChatForCopy(messages);
+                try {
+                  await navigator.clipboard.writeText(transcript);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Copy conversation"
+              title="Copy entire chat to clipboard"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-green-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              onClick={clearRoom}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Clear conversation"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          </div>
         </div>
 
         {/* Persona selector */}
