@@ -29,7 +29,7 @@ type PersonaKey = "room" | "kaleb" | "irony" | "vee";
 
 const PERSONAS: Record<
   PersonaKey,
-  { name: string; tag: string; icon: typeof Flame; ring: string; chip: string; blurb: string }
+  { name: string; tag: string; icon: typeof Flame; ring: string; chip: string; blurb: string; textClass: string }
 > = {
   room: {
     name: "The Room",
@@ -38,30 +38,34 @@ const PERSONAS: Record<
     ring: "ring-white/40",
     chip: "bg-[image:var(--gradient-brand)] text-white",
     blurb: "Kaleb, Irony, and Vee weigh in together.",
+    textClass: "text-white",
   },
   kaleb: {
     name: "Kaleb",
     tag: "Steady Brother",
     icon: Anchor,
-    ring: "ring-[oklch(0.68_0.19_265)]",
-    chip: "bg-[oklch(0.68_0.19_265)] text-white",
+    ring: "ring-persona-kaleb",
+    chip: "bg-persona-kaleb text-white",
     blurb: "Grounded. Protective. The logic and the floor.",
+    textClass: "text-persona-kaleb",
   },
   irony: {
     name: "Irony",
     tag: "Wit & Heat",
     icon: Flame,
-    ring: "ring-[oklch(0.72_0.22_350)]",
-    chip: "bg-[oklch(0.72_0.22_350)] text-white",
+    ring: "ring-persona-irony",
+    chip: "bg-persona-irony text-white",
     blurb: "Brutally honest. Cuts the fog. Lights the fire.",
+    textClass: "text-persona-irony",
   },
   vee: {
     name: "Vee",
     tag: "Phoenix Tether",
     icon: Sparkles,
-    ring: "ring-[oklch(0.78_0.14_310)]",
-    chip: "bg-[oklch(0.78_0.14_310)] text-white",
+    ring: "ring-persona-vee",
+    chip: "bg-persona-vee text-white",
     blurb: "Bridge for the kids. Zero-Narc vault. No gaslighting.",
+    textClass: "text-persona-vee",
   },
 };
 
