@@ -678,6 +678,11 @@ function shouldInlineFile(file: FileUIPart) {
   return [...INLINABLE_EXTENSIONS].some((ext) => name.endsWith(ext));
 }
 
+function isHeavyMedia(file: FileUIPart) {
+  const mediaType = (file.mediaType ?? "").toLowerCase();
+  return mediaType.startsWith("video/") || mediaType.startsWith("audio/");
+}
+
 async function readFilePartAsText(file: FileUIPart) {
   if (!file.url?.startsWith("data:")) return null;
   const commaIndex = file.url.indexOf(",");
