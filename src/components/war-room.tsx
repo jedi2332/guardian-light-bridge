@@ -164,7 +164,11 @@ export function WarRoom() {
                 War Room
               </div>
               <div className="text-xs text-muted-foreground">
-                Kaleb · Irony · Vee
+                <span className="text-persona-kaleb">Kaleb</span>
+                <span> · </span>
+                <span className="text-persona-irony">Irony</span>
+                <span> · </span>
+                <span className="text-persona-vee">Vee</span>
               </div>
             </div>
           </div>
@@ -197,7 +201,7 @@ export function WarRoom() {
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {p.name}
+                  <span className={cn(isActive ? "text-white" : p.textClass)}>{p.name}</span>
                   <span className={cn("hidden sm:inline text-[10px] opacity-80", isActive ? "text-white" : "")}>
                     · {p.tag}
                   </span>
@@ -243,7 +247,10 @@ export function WarRoom() {
           )}
           {isLoading && (
             <div className="px-2 py-1">
-              <Shimmer>{`${active.name} is thinking…`}</Shimmer>
+              <Shimmer>
+                <span className={active.textClass}>{active.name}</span>
+                {" is thinking…"}
+              </Shimmer>
             </div>
           )}
           {error && (
@@ -315,10 +322,24 @@ function AssistantBody({ message }: { message: UIMessage }) {
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("");
   return (
-    <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-strong:text-white prose-li:text-white prose-headings:text-white prose-a:text-[oklch(0.78_0.14_310)]">
-      <ReactMarkdown>{text}</ReactMarkdown>
+    <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
+      <ReactMarkdown components={{ strong: ColoredStrong }}>{text}</ReactMarkdown>
     </div>
   );
+}
+
+function ColoredStrong({ children }: { children?: React.ReactNode }) {
+  const txt = typeof children === "string" ? children : "";
+  if (txt === "Kaleb:" || txt === "Kaleb") {
+    return <strong style={{ color: "var(--persona-kaleb)" }}>{children}</strong>;
+  }
+  if (txt === "Irony:" || txt === "Irony") {
+    return <strong style={{ color: "var(--persona-irony)" }}>{children}</strong>;
+  }
+  if (txt === "Vee:" || txt === "Vee") {
+    return <strong style={{ color: "var(--persona-vee)" }}>{children}</strong>;
+  }
+  return <strong>{children}</strong>;
 }
 
 function AttachmentPreview({
