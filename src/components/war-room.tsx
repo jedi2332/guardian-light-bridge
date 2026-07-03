@@ -449,7 +449,10 @@ export function WarRoom() {
                   {m.role === "user" ? (
                     <UserMessageBody message={m} />
                   ) : (
-                    <AssistantBody message={m} />
+                    <>
+                      <AssistantBody message={m} />
+                      <MessageCopyButton message={m} />
+                    </>
                   )}
                 </MessageContent>
               </Message>
