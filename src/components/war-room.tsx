@@ -156,10 +156,12 @@ const TRUNCATION_NOTICE = "\n\n…[trimmed to keep the gateway from choking]";
 
 function trimForGateway(messages: UIMessage[]): UIMessage[] {
   const recent = messages.slice(-MAX_HISTORY_MESSAGES);
+  const lastIndex = recent.length - 1;
   let budget = MAX_TOTAL_CHARS;
   const trimmed: UIMessage[] = [];
   for (let i = recent.length - 1; i >= 0; i--) {
     const m = recent[i];
+    const isCurrentTurn = i === lastIndex; // last user message must ship intact
     const parts = m.parts
       .map((part) => {
         if (part.type === "text") {
@@ -174,9 +176,12 @@ function trimForGateway(messages: UIMessage[]): UIMessage[] {
             allowed < capped.length ? capped.slice(0, allowed) + TRUNCATION_NOTICE : capped;
           return { ...part, text: finalText };
         }
-        if (part.type === "file") {
+        if (part.type === "file" && !isCurrentTurn) {
+          // Nuke stale inline attachments from prior turns — keep the memory
+          // (filename + mediaType) but drop the huge base64 payload so a
+          // fresh single image doesn't ride behind a bloated history.
           const url = (part as { url?: string }).url;
-          if (typeof url === "string" && url.startsWith("data:") && url.length > 4_000) {
+          if (typeof url === "string" && url.startsWith("data:")) {
             return { ...part, url: "" };
           }
         }
@@ -186,7 +191,18 @@ function trimForGateway(messages: UIMessage[]): UIMessage[] {
     trimmed.unshift({ ...m, parts: parts as UIMessage["parts"] });
     if (budget <= 0) break;
   }
-  return trimmed;
+  // Drop any prior-turn file parts whose url got zeroed — the model can't
+  // read them anyway, and leaving empty image_url entries makes some
+  // providers 400. The filename memory survives inside the text parts.
+  return trimmed.map((m, idx) => {
+    if (idx === trimmed.length - 1) return m;
+    return {
+      ...m,
+      parts: m.parts.filter(
+        (p) => !(p.type === "file" && !(p as { url?: string }).url),
+      ) as UIMessage["parts"],
+    };
+  });
 }
 
 function compactMessages(messages: UIMessage[]): UIMessage[] {
