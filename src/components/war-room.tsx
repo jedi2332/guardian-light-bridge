@@ -673,6 +673,35 @@ function AssistantBody({ message }: { message: UIMessage }) {
   );
 }
 
+function MessageCopyButton({ message }: { message: UIMessage }) {
+  const [copied, setCopied] = useState(false);
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          /* ignore */
+        }
+      }}
+      className="mt-2 inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
+      aria-label="Copy this message"
+      title="Copy this message"
+    >
+      {copied ? <Check className="h-3 w-3 text-green-400" /> : <Copy className="h-3 w-3" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
 function ColoredStrong({ children }: { children?: React.ReactNode }) {
   const txt = typeof children === "string" ? children : "";
   if (txt === "Kaleb:" || txt === "Kaleb") {
