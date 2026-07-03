@@ -236,7 +236,7 @@ export function WarRoom() {
           )}
           {isLoading && (
             <div className="px-2 py-1">
-              <Shimmer>{active.name} is thinking…</Shimmer>
+              <Shimmer>{`${active.name} is thinking…`}</Shimmer>
             </div>
           )}
           {error && (
