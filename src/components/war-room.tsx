@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Anchor, Check, Copy, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -229,6 +229,7 @@ export function WarRoom() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -360,6 +361,27 @@ export function WarRoom() {
               {copied ? "Copied" : "Copy"}
             </button>
             <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(window.location.href);
+                  setShared(true);
+                  setTimeout(() => setShared(false), 2000);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Copy shareable link"
+              title="Copy shareable link to the War Room"
+            >
+              {shared ? (
+                <Check className="h-3.5 w-3.5 text-green-400" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              {shared ? "Link copied" : "Share"}
+            </button>
+            <button
               onClick={clearRoom}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
               aria-label="Clear conversation"
@@ -427,7 +449,10 @@ export function WarRoom() {
                   {m.role === "user" ? (
                     <UserMessageBody message={m} />
                   ) : (
-                    <AssistantBody message={m} />
+                    <>
+                      <AssistantBody message={m} />
+                      <MessageCopyButton message={m} />
+                    </>
                   )}
                 </MessageContent>
               </Message>
@@ -645,6 +670,35 @@ function AssistantBody({ message }: { message: UIMessage }) {
     <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
       <ReactMarkdown components={{ strong: ColoredStrong }}>{text}</ReactMarkdown>
     </div>
+  );
+}
+
+function MessageCopyButton({ message }: { message: UIMessage }) {
+  const [copied, setCopied] = useState(false);
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        } catch {
+          /* ignore */
+        }
+      }}
+      className="mt-2 inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
+      aria-label="Copy this message"
+      title="Copy this message"
+    >
+      {copied ? <Check className="h-3 w-3 text-green-400" /> : <Copy className="h-3 w-3" />}
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
