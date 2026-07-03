@@ -247,10 +247,7 @@ export function WarRoom() {
           )}
           {isLoading && (
             <div className="px-2 py-1">
-              <Shimmer>
-                <span className={active.textClass}>{active.name}</span>
-                {" is thinking…"}
-              </Shimmer>
+              <Shimmer>{`${active.name} is thinking…`}</Shimmer>
             </div>
           )}
           {error && (
