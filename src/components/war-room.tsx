@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Anchor, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Anchor, Check, Copy, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -119,6 +119,33 @@ function loadPersona(): PersonaKey {
   return raw && raw in PERSONAS ? (raw as PersonaKey) : "room";
 }
 
+function formatChatForCopy(messages: UIMessage[]): string {
+  const lines: string[] = [];
+  lines.push("# War Room Transcript");
+  lines.push(`Date: ${new Date().toLocaleString()}`);
+  lines.push("");
+
+  for (const m of messages) {
+    const text = m.parts
+      .filter((p) => p.type === "text")
+      .map((p) => (p as { text: string }).text)
+      .join("\n")
+      .trim();
+    if (!text) continue;
+
+    if (m.role === "user") {
+      lines.push(`**Jed:** ${text}`);
+    } else {
+      const firstLine = text.split("\n")[0].trim();
+      const nameMatch = firstLine.match(/^(Kaleb|Irony|Vee):/);
+      const label = nameMatch ? nameMatch[1] : "Assistant";
+      lines.push(`**${label}:** ${text}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
 function compactMessages(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => ({
     ...message,
@@ -201,6 +228,7 @@ export function WarRoom() {
   const [persona, setPersona] = useState<PersonaKey>(() => loadPersona());
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
+  const [copied, setCopied] = useState(false);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -308,14 +336,38 @@ export function WarRoom() {
               </div>
             </div>
           </div>
-          <button
-            onClick={clearRoom}
-            className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
-            aria-label="Clear conversation"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                const transcript = formatChatForCopy(messages);
+                try {
+                  await navigator.clipboard.writeText(transcript);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Copy conversation"
+              title="Copy entire chat to clipboard"
+            >
+              {copied ? (
+                <Check className="h-3.5 w-3.5 text-green-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              onClick={clearRoom}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Clear conversation"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear
+            </button>
+          </div>
         </div>
 
         {/* Persona selector */}
