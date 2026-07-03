@@ -15,15 +15,14 @@ import {
   PromptInputTextarea,
   PromptInputFooter,
   PromptInputTools,
-  PromptInputActionAddAttachments,
-  PromptInputActionMenu,
-  PromptInputActionMenuTrigger,
-  PromptInputActionMenuContent,
+  PromptInputButton,
+  usePromptInputAttachments,
   PromptInputSubmit,
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
+import { Paperclip } from "lucide-react";
 
 type PersonaKey = "room" | "kaleb" | "irony" | "vee";
 
@@ -140,8 +139,13 @@ export function WarRoom() {
   };
 
   const clearRoom = () => {
+    if (typeof window === "undefined") return;
+    const ok = window.confirm(
+      "Wipe the whole War Room chat? This can't be undone."
+    );
+    if (!ok) return;
     setMessages([]);
-    if (typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(STORAGE_KEY);
   };
 
   const active = PERSONAS[persona];
@@ -265,7 +269,7 @@ export function WarRoom() {
           <PromptInput
             onSubmit={handleSubmit}
             multiple
-            accept="image/*,video/*,audio/*,application/pdf,text/*"
+            accept="image/*,video/*,audio/*,application/pdf,text/*,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.env,.txt,.html,.css"
             maxFiles={10}
             maxFileSize={20 * 1024 * 1024}
           >
@@ -275,22 +279,34 @@ export function WarRoom() {
             />
             <PromptInputFooter>
               <PromptInputTools>
-                <PromptInputActionMenu>
-                  <PromptInputActionMenuTrigger />
-                  <PromptInputActionMenuContent>
-                    <PromptInputActionAddAttachments />
-                  </PromptInputActionMenuContent>
-                </PromptInputActionMenu>
+                <AttachButton />
               </PromptInputTools>
               <PromptInputSubmit status={status} disabled={isLoading} />
             </PromptInputFooter>
           </PromptInput>
           <p className="mt-2 text-center text-[10px] text-muted-foreground">
-            Stored only in this browser. Clear anytime.
+            Saved to this browser. Won't disappear on refresh.
           </p>
         </div>
       </div>
     </div>
+  );
+}
+
+function AttachButton() {
+  const attachments = usePromptInputAttachments();
+  return (
+    <PromptInputButton
+      type="button"
+      tooltip="Attach files (schema, images, PDFs)"
+      aria-label="Attach files"
+      onClick={(e) => {
+        e.preventDefault();
+        attachments.openFileDialog();
+      }}
+    >
+      <Paperclip className="size-4" />
+    </PromptInputButton>
   );
 }
 
