@@ -1,8 +1,8 @@
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Flame, Anchor, Sparkles, Users, Trash2 } from "lucide-react";
+import { Anchor, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -12,6 +12,7 @@ import {
 import { Message, MessageContent } from "@/components/ai-elements/message";
 import {
   PromptInput,
+  PromptInputHeader,
   PromptInputTextarea,
   PromptInputFooter,
   PromptInputTools,
@@ -22,7 +23,6 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
-import { Paperclip } from "lucide-react";
 
 type PersonaKey = "room" | "kaleb" | "irony" | "vee";
 
@@ -70,6 +70,25 @@ const PERSONAS: Record<
 
 const STORAGE_KEY = "war-room:messages:v1";
 const PERSONA_KEY = "war-room:persona:v1";
+const INLINE_ATTACHMENT_LIMIT = 120_000;
+const INLINABLE_EXTENSIONS = new Set([
+  ".sql",
+  ".json",
+  ".md",
+  ".txt",
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".py",
+  ".csv",
+  ".yml",
+  ".yaml",
+  ".html",
+  ".css",
+  ".xml",
+  ".toml",
+]);
 
 function loadMessages(): UIMessage[] {
   if (typeof window === "undefined") return [];
@@ -94,6 +113,7 @@ export function WarRoom() {
   if (initialRef.current === null) initialRef.current = loadMessages();
 
   const [persona, setPersona] = useState<PersonaKey>(() => loadPersona());
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -132,10 +152,13 @@ export function WarRoom() {
     if (status === "ready") textareaRef.current?.focus();
   }, [status]);
 
-  const handleSubmit = (msg: PromptInputMessage) => {
+  const handleSubmit = async (msg: PromptInputMessage) => {
     const text = msg.text.trim();
     if (!text && msg.files.length === 0) return;
-    sendMessage({ text, files: msg.files });
+    setUploadError(null);
+    const textWithAttachments = await addInlineAttachmentText(text, msg.files);
+    const passthroughFiles = msg.files.filter((file) => !shouldInlineFile(file));
+    sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
   const clearRoom = () => {
@@ -268,11 +291,13 @@ export function WarRoom() {
         <div className="mx-auto w-full max-w-4xl px-3 py-3 sm:px-4">
           <PromptInput
             onSubmit={handleSubmit}
+            onError={(err) => setUploadError(err.message)}
             multiple
-            accept="image/*,video/*,audio/*,application/pdf,text/*,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.env,.txt,.html,.css"
+            accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
             maxFiles={10}
             maxFileSize={20 * 1024 * 1024}
           >
+            <ComposerAttachments />
             <PromptInputTextarea
               ref={textareaRef}
               placeholder={`Talk to ${active.name}…`}
@@ -284,12 +309,48 @@ export function WarRoom() {
               <PromptInputSubmit status={status} disabled={isLoading} />
             </PromptInputFooter>
           </PromptInput>
+          {uploadError && (
+            <p className="mt-2 text-center text-xs text-white" role="alert">
+              {uploadError}
+            </p>
+          )}
           <p className="mt-2 text-center text-[10px] text-muted-foreground">
             Saved to this browser. Won't disappear on refresh.
           </p>
         </div>
       </div>
     </div>
+  );
+}
+
+function ComposerAttachments() {
+  const attachments = usePromptInputAttachments();
+  if (attachments.files.length === 0) return null;
+
+  return (
+    <PromptInputHeader className="border-b border-border/60 px-3 py-2">
+      <div className="flex w-full flex-wrap gap-2">
+        {attachments.files.map((file) => (
+          <div
+            key={file.id}
+            className="inline-flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1 text-xs text-white"
+          >
+            <FileText className="h-3.5 w-3.5 shrink-0 text-persona-vee" />
+            <span className="max-w-44 truncate text-white sm:max-w-72">
+              {file.filename ?? "attachment"}
+            </span>
+            <button
+              type="button"
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-white hover:bg-white/10"
+              aria-label={`Remove ${file.filename ?? "attachment"}`}
+              onClick={() => attachments.remove(file.id)}
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </PromptInputHeader>
   );
 }
 
@@ -308,6 +369,74 @@ function AttachButton() {
       <Paperclip className="size-4" />
     </PromptInputButton>
   );
+}
+
+async function addInlineAttachmentText(text: string, files: FileUIPart[]) {
+  let remaining = INLINE_ATTACHMENT_LIMIT;
+  const blocks: string[] = [];
+
+  for (const file of files) {
+    if (remaining <= 0 || !shouldInlineFile(file)) continue;
+    const content = await readFilePartAsText(file);
+    if (!content) continue;
+
+    const clipped = content.slice(0, remaining);
+    remaining -= clipped.length;
+    const fence = codeFenceFor(file.filename);
+    blocks.push(
+      `--- FILE: ${file.filename ?? "attachment"} ---\n\`\`\`${fence}\n${clipped}\n\`\`\`${
+        clipped.length < content.length ? "\n[File truncated for message size.]" : ""
+      }`
+    );
+  }
+
+  if (blocks.length === 0) return text;
+
+  const intro = text || "Please read this attached schema/context with us.";
+  return `${intro}\n\nAttached files for Vee and the room to read:\n\n${blocks.join("\n\n")}`;
+}
+
+function shouldInlineFile(file: FileUIPart) {
+  const name = (file.filename ?? "").toLowerCase();
+  const mediaType = (file.mediaType ?? "").toLowerCase();
+  if (name.endsWith(".env")) return false;
+  if (mediaType.startsWith("text/")) return true;
+  if (mediaType.includes("json") || mediaType.includes("xml") || mediaType.includes("yaml")) return true;
+  return [...INLINABLE_EXTENSIONS].some((ext) => name.endsWith(ext));
+}
+
+async function readFilePartAsText(file: FileUIPart) {
+  if (!file.url?.startsWith("data:")) return null;
+  const commaIndex = file.url.indexOf(",");
+  if (commaIndex === -1) return null;
+
+  try {
+    const header = file.url.slice(0, commaIndex);
+    const payload = file.url.slice(commaIndex + 1);
+    if (header.includes(";base64")) {
+      const binary = window.atob(payload);
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+    return decodeURIComponent(payload);
+  } catch {
+    return null;
+  }
+}
+
+function codeFenceFor(filename?: string) {
+  const name = (filename ?? "").toLowerCase();
+  if (name.endsWith(".sql")) return "sql";
+  if (name.endsWith(".json")) return "json";
+  if (name.endsWith(".ts") || name.endsWith(".tsx")) return "tsx";
+  if (name.endsWith(".js") || name.endsWith(".jsx")) return "jsx";
+  if (name.endsWith(".py")) return "python";
+  if (name.endsWith(".csv")) return "csv";
+  if (name.endsWith(".yml") || name.endsWith(".yaml")) return "yaml";
+  if (name.endsWith(".html")) return "html";
+  if (name.endsWith(".css")) return "css";
+  if (name.endsWith(".xml")) return "xml";
+  return "";
 }
 
 function UserMessageBody({ message }: { message: UIMessage }) {
