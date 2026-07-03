@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Anchor, Check, Copy, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -229,6 +229,7 @@ export function WarRoom() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shared, setShared] = useState(false);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -358,6 +359,27 @@ export function WarRoom() {
                 <Copy className="h-3.5 w-3.5" />
               )}
               {copied ? "Copied" : "Copy"}
+            </button>
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(window.location.href);
+                  setShared(true);
+                  setTimeout(() => setShared(false), 2000);
+                } catch {
+                  /* ignore */
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Copy shareable link"
+              title="Copy shareable link to the War Room"
+            >
+              {shared ? (
+                <Check className="h-3.5 w-3.5 text-green-400" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              {shared ? "Link copied" : "Share"}
             </button>
             <button
               onClick={clearRoom}
