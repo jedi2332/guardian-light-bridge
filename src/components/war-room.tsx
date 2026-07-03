@@ -139,8 +139,13 @@ export function WarRoom() {
   };
 
   const clearRoom = () => {
+    if (typeof window === "undefined") return;
+    const ok = window.confirm(
+      "Wipe the whole War Room chat? This can't be undone."
+    );
+    if (!ok) return;
     setMessages([]);
-    if (typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(STORAGE_KEY);
   };
 
   const active = PERSONAS[persona];
