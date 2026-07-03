@@ -157,7 +157,8 @@ export function WarRoom() {
     if (!text && msg.files.length === 0) return;
     setUploadError(null);
     const textWithAttachments = await addInlineAttachmentText(text, msg.files);
-    sendMessage({ text: textWithAttachments, files: msg.files });
+    const passthroughFiles = msg.files.filter((file) => !shouldInlineFile(file));
+    sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
   const clearRoom = () => {
