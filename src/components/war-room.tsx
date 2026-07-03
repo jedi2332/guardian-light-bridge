@@ -16,6 +16,9 @@ import {
   PromptInputFooter,
   PromptInputTools,
   PromptInputActionAddAttachments,
+  PromptInputActionMenu,
+  PromptInputActionMenuTrigger,
+  PromptInputActionMenuContent,
   PromptInputSubmit,
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
@@ -264,7 +267,12 @@ export function WarRoom() {
             />
             <PromptInputFooter>
               <PromptInputTools>
-                <PromptInputActionAddAttachments />
+                <PromptInputActionMenu>
+                  <PromptInputActionMenuTrigger />
+                  <PromptInputActionMenuContent>
+                    <PromptInputActionAddAttachments />
+                  </PromptInputActionMenuContent>
+                </PromptInputActionMenu>
               </PromptInputTools>
               <PromptInputSubmit status={status} disabled={isLoading} />
             </PromptInputFooter>
