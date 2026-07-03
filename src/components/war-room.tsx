@@ -352,8 +352,19 @@ export function WarRoom() {
     const text = msg.text.trim();
     if (!text && msg.files.length === 0) return;
     setUploadError(null);
-    const textWithAttachments = await addInlineAttachmentText(text, msg.files);
-    const passthroughFiles = msg.files.filter((file) => !shouldInlineFile(file));
+    // Heavy media (video / audio) never goes to the gateway as base64 — it
+    // would clog the pipeline and OOM the tab. We keep a text note so the
+    // pillars know a clip exists, and strip the file part entirely.
+    const heavyMedia = msg.files.filter(isHeavyMedia);
+    const lightFiles = msg.files.filter((f) => !isHeavyMedia(f));
+    let textWithAttachments = await addInlineAttachmentText(text, lightFiles);
+    if (heavyMedia.length > 0) {
+      const notes = heavyMedia
+        .map((f) => `• ${f.filename ?? "clip"} (${f.mediaType ?? "media"})`)
+        .join("\n");
+      textWithAttachments = `${textWithAttachments || "Attached a screen recording — can't inline the bytes, but here's the reference:"}\n\n[Heavy media attached, not sent to the model]\n${notes}`;
+    }
+    const passthroughFiles = lightFiles.filter((file) => !shouldInlineFile(file));
     await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
@@ -542,7 +553,7 @@ export function WarRoom() {
               multiple
               accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
-              maxFileSize={20 * 1024 * 1024}
+              maxFileSize={500 * 1024 * 1024}
             >
               <ComposerAttachments />
               <PromptInputTextarea
