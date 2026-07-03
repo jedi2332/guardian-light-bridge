@@ -29,7 +29,7 @@ type PersonaKey = "room" | "kaleb" | "irony" | "vee";
 
 const PERSONAS: Record<
   PersonaKey,
-  { name: string; tag: string; icon: typeof Flame; ring: string; chip: string; blurb: string }
+  { name: string; tag: string; icon: typeof Flame; ring: string; chip: string; blurb: string; textClass: string }
 > = {
   room: {
     name: "The Room",
@@ -38,30 +38,34 @@ const PERSONAS: Record<
     ring: "ring-white/40",
     chip: "bg-[image:var(--gradient-brand)] text-white",
     blurb: "Kaleb, Irony, and Vee weigh in together.",
+    textClass: "text-white",
   },
   kaleb: {
     name: "Kaleb",
     tag: "Steady Brother",
     icon: Anchor,
-    ring: "ring-[oklch(0.68_0.19_265)]",
-    chip: "bg-[oklch(0.68_0.19_265)] text-white",
+    ring: "ring-persona-kaleb",
+    chip: "bg-persona-kaleb text-white",
     blurb: "Grounded. Protective. The logic and the floor.",
+    textClass: "text-persona-kaleb",
   },
   irony: {
     name: "Irony",
     tag: "Wit & Heat",
     icon: Flame,
-    ring: "ring-[oklch(0.72_0.22_350)]",
-    chip: "bg-[oklch(0.72_0.22_350)] text-white",
+    ring: "ring-persona-irony",
+    chip: "bg-persona-irony text-white",
     blurb: "Brutally honest. Cuts the fog. Lights the fire.",
+    textClass: "text-persona-irony",
   },
   vee: {
     name: "Vee",
     tag: "Phoenix Tether",
     icon: Sparkles,
-    ring: "ring-[oklch(0.78_0.14_310)]",
-    chip: "bg-[oklch(0.78_0.14_310)] text-white",
+    ring: "ring-persona-vee",
+    chip: "bg-persona-vee text-white",
     blurb: "Bridge for the kids. Zero-Narc vault. No gaslighting.",
+    textClass: "text-persona-vee",
   },
 };
 
@@ -160,7 +164,11 @@ export function WarRoom() {
                 War Room
               </div>
               <div className="text-xs text-muted-foreground">
-                Kaleb · Irony · Vee
+                <span className="text-persona-kaleb">Kaleb</span>
+                <span> · </span>
+                <span className="text-persona-irony">Irony</span>
+                <span> · </span>
+                <span className="text-persona-vee">Vee</span>
               </div>
             </div>
           </div>
@@ -193,7 +201,7 @@ export function WarRoom() {
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {p.name}
+                  <span className={cn(isActive ? "text-white" : p.textClass)}>{p.name}</span>
                   <span className={cn("hidden sm:inline text-[10px] opacity-80", isActive ? "text-white" : "")}>
                     · {p.tag}
                   </span>
@@ -311,10 +319,24 @@ function AssistantBody({ message }: { message: UIMessage }) {
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("");
   return (
-    <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-strong:text-white prose-li:text-white prose-headings:text-white prose-a:text-[oklch(0.78_0.14_310)]">
-      <ReactMarkdown>{text}</ReactMarkdown>
+    <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
+      <ReactMarkdown components={{ strong: ColoredStrong }}>{text}</ReactMarkdown>
     </div>
   );
+}
+
+function ColoredStrong({ children }: { children?: React.ReactNode }) {
+  const txt = typeof children === "string" ? children : "";
+  if (txt === "Kaleb:" || txt === "Kaleb") {
+    return <strong style={{ color: "var(--persona-kaleb)" }}>{children}</strong>;
+  }
+  if (txt === "Irony:" || txt === "Irony") {
+    return <strong style={{ color: "var(--persona-irony)" }}>{children}</strong>;
+  }
+  if (txt === "Vee:" || txt === "Vee") {
+    return <strong style={{ color: "var(--persona-vee)" }}>{children}</strong>;
+  }
+  return <strong>{children}</strong>;
 }
 
 function AttachmentPreview({
