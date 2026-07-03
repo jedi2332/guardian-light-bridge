@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Anchor, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Anchor, Check, Copy, FileText, Flame, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
