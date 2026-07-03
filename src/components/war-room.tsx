@@ -146,6 +146,49 @@ function formatChatForCopy(messages: UIMessage[]): string {
   return lines.join("\n");
 }
 
+// Gateway 413 guard: cap outbound payload so a giant paste (or long history)
+// never overloads the upstream. Keep the last N turns, cap per-part and total
+// text, and drop huge inline data-URL file parts.
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_TEXT_PART_CHARS = 40_000;
+const MAX_TOTAL_CHARS = 120_000;
+const TRUNCATION_NOTICE = "\n\n…[trimmed to keep the gateway from choking]";
+
+function trimForGateway(messages: UIMessage[]): UIMessage[] {
+  const recent = messages.slice(-MAX_HISTORY_MESSAGES);
+  let budget = MAX_TOTAL_CHARS;
+  const trimmed: UIMessage[] = [];
+  for (let i = recent.length - 1; i >= 0; i--) {
+    const m = recent[i];
+    const parts = m.parts
+      .map((part) => {
+        if (part.type === "text") {
+          const text = (part as { text: string }).text ?? "";
+          const capped =
+            text.length > MAX_TEXT_PART_CHARS
+              ? text.slice(0, MAX_TEXT_PART_CHARS) + TRUNCATION_NOTICE
+              : text;
+          const allowed = Math.max(0, Math.min(capped.length, budget));
+          budget -= allowed;
+          const finalText =
+            allowed < capped.length ? capped.slice(0, allowed) + TRUNCATION_NOTICE : capped;
+          return { ...part, text: finalText };
+        }
+        if (part.type === "file") {
+          const url = (part as { url?: string }).url;
+          if (typeof url === "string" && url.startsWith("data:") && url.length > 4_000) {
+            return { ...part, url: "" };
+          }
+        }
+        return part;
+      })
+      .filter(Boolean);
+    trimmed.unshift({ ...m, parts: parts as UIMessage["parts"] });
+    if (budget <= 0) break;
+  }
+  return trimmed;
+}
+
 function compactMessages(messages: UIMessage[]): UIMessage[] {
   return messages.map((message) => ({
     ...message,
