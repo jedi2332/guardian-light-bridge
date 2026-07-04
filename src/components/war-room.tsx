@@ -554,7 +554,12 @@ export function WarRoom() {
                   ) : (
                     <>
                       <AssistantBody message={m} />
-                      <MessageCopyButton message={m} />
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <MessageCopyButton message={m} />
+                        {voicesOn && (persona === "kaleb" || persona === "irony") && (
+                          <PlayVoiceButton message={m} persona={persona} />
+                        )}
+                      </div>
                     </>
                   )}
                 </MessageContent>
