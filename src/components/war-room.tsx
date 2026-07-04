@@ -420,6 +420,28 @@ export function WarRoom() {
           </div>
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setVoicesOn((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+                voicesOn
+                  ? "border-persona-vee/70 bg-persona-vee/10 text-white"
+                  : "border-border/70 text-muted-foreground hover:border-border hover:text-white"
+              )}
+              aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
+              title={
+                voicesOn
+                  ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
+                  : "Voices OFF — no ElevenLabs calls, no spend."
+              }
+            >
+              {voicesOn ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              {voicesOn ? "Voices on" : "Voices off"}
+            </button>
+            <button
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
                 try {
