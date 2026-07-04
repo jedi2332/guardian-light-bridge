@@ -290,6 +290,16 @@ export function WarRoom() {
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
+  // Voices default OFF so nothing gets billed until Jed clicks it on.
+  const [voicesOn, setVoicesOn] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(VOICES_KEY) === "1";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
+    }
+  }, [voicesOn]);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
