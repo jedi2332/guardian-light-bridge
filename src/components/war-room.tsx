@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, X } from "lucide-react";
+import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -73,6 +73,7 @@ const PERSONAS: Record<
 const STORAGE_KEY = "war-room:messages:v1";
 const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
+const VOICES_KEY = "war-room:voices-on:v1";
 const DB_NAME = "war-room-persistence";
 const DB_STORE = "state";
 const DB_MESSAGES_KEY = "messages";
@@ -289,6 +290,16 @@ export function WarRoom() {
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
+  // Voices default OFF so nothing gets billed until Jed clicks it on.
+  const [voicesOn, setVoicesOn] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem(VOICES_KEY) === "1";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
+    }
+  }, [voicesOn]);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -409,6 +420,28 @@ export function WarRoom() {
           </div>
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setVoicesOn((v) => !v)}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+                voicesOn
+                  ? "border-persona-vee/70 bg-persona-vee/10 text-white"
+                  : "border-border/70 text-muted-foreground hover:border-border hover:text-white"
+              )}
+              aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
+              title={
+                voicesOn
+                  ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
+                  : "Voices OFF — no ElevenLabs calls, no spend."
+              }
+            >
+              {voicesOn ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+              {voicesOn ? "Voices on" : "Voices off"}
+            </button>
+            <button
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
                 try {
@@ -521,7 +554,12 @@ export function WarRoom() {
                   ) : (
                     <>
                       <AssistantBody message={m} />
-                      <MessageCopyButton message={m} />
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <MessageCopyButton message={m} />
+                        {voicesOn && (persona === "kaleb" || persona === "irony") && (
+                          <PlayVoiceButton message={m} persona={persona} />
+                        )}
+                      </div>
                     </>
                   )}
                 </MessageContent>
@@ -767,12 +805,95 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
           /* ignore */
         }
       }}
-      className="mt-2 inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
+      className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
       aria-label="Copy this message"
       title="Copy this message"
     >
       {copied ? <Check className="h-3 w-3 text-green-400" /> : <Copy className="h-3 w-3" />}
       {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function PlayVoiceButton({
+  message,
+  persona,
+}: {
+  message: UIMessage;
+  persona: "kaleb" | "irony";
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+
+  const stop = () => {
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.src = "";
+    }
+    audioRef.current = null;
+    setState("idle");
+  };
+
+  const play = async () => {
+    if (state === "playing" || state === "loading") {
+      stop();
+      return;
+    }
+    setState("loading");
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ persona, text }),
+      });
+      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        audioRef.current = null;
+        setState("idle");
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        setState("error");
+      };
+      setState("playing");
+      await audio.play();
+    } catch (err) {
+      console.error("[PlayVoice]", err);
+      setState("error");
+    }
+  };
+
+  const label =
+    state === "loading" ? "Loading…" :
+    state === "playing" ? "Stop" :
+    state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+
+  return (
+    <button
+      type="button"
+      onClick={play}
+      className={cn(
+        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        persona === "kaleb"
+          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          : "border-persona-irony/60 text-persona-irony hover:border-persona-irony",
+      )}
+      aria-label={label}
+      title={label}
+    >
+      {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+      {label}
     </button>
   );
 }
