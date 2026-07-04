@@ -805,12 +805,95 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
           /* ignore */
         }
       }}
-      className="mt-2 inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
+      className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
       aria-label="Copy this message"
       title="Copy this message"
     >
       {copied ? <Check className="h-3 w-3 text-green-400" /> : <Copy className="h-3 w-3" />}
       {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function PlayVoiceButton({
+  message,
+  persona,
+}: {
+  message: UIMessage;
+  persona: "kaleb" | "irony";
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+
+  const stop = () => {
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.src = "";
+    }
+    audioRef.current = null;
+    setState("idle");
+  };
+
+  const play = async () => {
+    if (state === "playing" || state === "loading") {
+      stop();
+      return;
+    }
+    setState("loading");
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ persona, text }),
+      });
+      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        audioRef.current = null;
+        setState("idle");
+      };
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        setState("error");
+      };
+      setState("playing");
+      await audio.play();
+    } catch (err) {
+      console.error("[PlayVoice]", err);
+      setState("error");
+    }
+  };
+
+  const label =
+    state === "loading" ? "Loading…" :
+    state === "playing" ? "Stop" :
+    state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+
+  return (
+    <button
+      type="button"
+      onClick={play}
+      className={cn(
+        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        persona === "kaleb"
+          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          : "border-persona-irony/60 text-persona-irony hover:border-persona-irony",
+      )}
+      aria-label={label}
+      title={label}
+    >
+      {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+      {label}
     </button>
   );
 }
