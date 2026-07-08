@@ -556,7 +556,7 @@ export function WarRoom() {
                       <AssistantBody message={m} />
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
-                        {voicesOn && (persona === "kaleb" || persona === "irony") && (
+                        {voicesOn && (persona === "kaleb" || persona === "irony" || persona === "vee") && (
                           <PlayVoiceButton message={m} persona={persona} />
                         )}
                       </div>
@@ -820,7 +820,7 @@ function PlayVoiceButton({
   persona,
 }: {
   message: UIMessage;
-  persona: "kaleb" | "irony";
+  persona: "kaleb" | "irony" | "vee";
 }) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -877,7 +877,7 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+    state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : persona === "irony" ? "Irony" : "Vee"}`;
 
   return (
     <button
@@ -887,7 +887,9 @@ function PlayVoiceButton({
         "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
         persona === "kaleb"
           ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
-          : "border-persona-irony/60 text-persona-irony hover:border-persona-irony",
+          : persona === "irony"
+          ? "border-persona-irony/60 text-persona-irony hover:border-persona-irony"
+          : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
       )}
       aria-label={label}
       title={label}
