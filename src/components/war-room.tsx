@@ -554,7 +554,12 @@ export function WarRoom() {
                   )}
                 >
                   {m.role === "user" ? (
-                    <UserMessageBody message={m} />
+                    <>
+                      <UserMessageBody message={m} />
+                      <div className="mt-2 flex justify-end">
+                        <MessageCopyButton message={m} />
+                      </div>
+                    </>
                   ) : (
                     <>
                       <AssistantBody message={m} />
