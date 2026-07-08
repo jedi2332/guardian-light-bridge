@@ -291,15 +291,23 @@ export function WarRoom() {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   // Voices default OFF so nothing gets billed until Jed clicks it on.
-  const [voicesOn, setVoicesOn] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem(VOICES_KEY) === "1";
-  });
+  // NOTE: init to false on server + first client render so SSR HTML matches;
+  // then hydrate the real value from localStorage in an effect. Reading
+  // localStorage in useState caused a hydration mismatch that made the
+  // header tree (including Copy) act frozen on the first click.
+  const [voicesOn, setVoicesOn] = useState<boolean>(false);
+  const [voicesHydrated, setVoicesHydrated] = useState(false);
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    setVoicesOn(window.localStorage.getItem(VOICES_KEY) === "1");
+    setVoicesHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (!voicesHydrated) return;
     if (typeof window !== "undefined") {
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
     }
-  }, [voicesOn]);
+  }, [voicesOn, voicesHydrated]);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -444,12 +452,10 @@ export function WarRoom() {
             <button
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
-                try {
-                  await navigator.clipboard.writeText(transcript);
+                const ok = await copyTextSafe(transcript);
+                if (ok) {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
-                } catch {
-                  /* ignore */
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
@@ -465,12 +471,10 @@ export function WarRoom() {
             </button>
             <button
               onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(window.location.href);
+                const ok = await copyTextSafe(window.location.href);
+                if (ok) {
                   setShared(true);
                   setTimeout(() => setShared(false), 2000);
-                } catch {
-                  /* ignore */
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
