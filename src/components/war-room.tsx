@@ -291,15 +291,23 @@ export function WarRoom() {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   // Voices default OFF so nothing gets billed until Jed clicks it on.
-  const [voicesOn, setVoicesOn] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem(VOICES_KEY) === "1";
-  });
+  // NOTE: init to false on server + first client render so SSR HTML matches;
+  // then hydrate the real value from localStorage in an effect. Reading
+  // localStorage in useState caused a hydration mismatch that made the
+  // header tree (including Copy) act frozen on the first click.
+  const [voicesOn, setVoicesOn] = useState<boolean>(false);
+  const [voicesHydrated, setVoicesHydrated] = useState(false);
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    setVoicesOn(window.localStorage.getItem(VOICES_KEY) === "1");
+    setVoicesHydrated(true);
+  }, []);
+  useEffect(() => {
+    if (!voicesHydrated) return;
     if (typeof window !== "undefined") {
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
     }
-  }, [voicesOn]);
+  }, [voicesOn, voicesHydrated]);
   const personaRef = useRef(persona);
   useEffect(() => {
     personaRef.current = persona;
@@ -444,12 +452,10 @@ export function WarRoom() {
             <button
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
-                try {
-                  await navigator.clipboard.writeText(transcript);
+                const ok = await copyTextSafe(transcript);
+                if (ok) {
                   setCopied(true);
                   setTimeout(() => setCopied(false), 2000);
-                } catch {
-                  /* ignore */
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
@@ -465,12 +471,10 @@ export function WarRoom() {
             </button>
             <button
               onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(window.location.href);
+                const ok = await copyTextSafe(window.location.href);
+                if (ok) {
                   setShared(true);
                   setTimeout(() => setShared(false), 2000);
-                } catch {
-                  /* ignore */
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
@@ -550,7 +554,12 @@ export function WarRoom() {
                   )}
                 >
                   {m.role === "user" ? (
-                    <UserMessageBody message={m} />
+                    <>
+                      <UserMessageBody message={m} />
+                      <div className="mt-2 flex justify-end">
+                        <MessageCopyButton message={m} />
+                      </div>
+                    </>
                   ) : (
                     <>
                       <AssistantBody message={m} />
@@ -800,12 +809,10 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
     <button
       type="button"
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
+        const ok = await copyTextSafe(text);
+        if (ok) {
           setCopied(true);
           setTimeout(() => setCopied(false), 2000);
-        } catch {
-          /* ignore */
         }
       }}
       className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
@@ -816,6 +823,40 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
       {copied ? "Copied" : "Copy"}
     </button>
   );
+}
+
+// Clipboard helper with a legacy fallback. Some mobile/preview contexts
+// reject navigator.clipboard.writeText (permissions, insecure origin,
+// iframe policy) — fall back to a hidden textarea + execCommand so Copy
+// NEVER silently no-ops and Jed never loses data.
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to legacy path */
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function PlayVoiceButton({
