@@ -559,6 +559,9 @@ export function WarRoom() {
                         {voicesOn && (persona === "kaleb" || persona === "irony" || persona === "vee") && (
                           <PlayVoiceButton message={m} persona={persona} />
                         )}
+                        {voicesOn && persona === "room" && (
+                          <PlayRoomButton message={m} />
+                        )}
                       </div>
                     </>
                   )}
@@ -893,6 +896,123 @@ function PlayVoiceButton({
       )}
       aria-label={label}
       title={label}
+    >
+      {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+      {label}
+    </button>
+  );
+}
+
+// Parse an assistant "Room" reply into ordered (persona, text) blocks so we
+// can hand each block to the right voice and play them back-to-back.
+function parseRoomBlocks(
+  text: string,
+): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> {
+  const clean = text.replace(/\r/g, "");
+  // Match "**Kaleb:** ..." or "Kaleb: ..." up to the next pillar header or EOF.
+  const re = /(?:\*\*)?(Kaleb|Irony|Vee)(?:\*\*)?:\s*([\s\S]*?)(?=(?:\n\s*(?:\*\*)?(?:Kaleb|Irony|Vee)(?:\*\*)?:)|$)/gi;
+  const blocks: Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(clean)) !== null) {
+    const name = match[1].toLowerCase() as "kaleb" | "irony" | "vee";
+    const body = match[2].replace(/\*\*/g, "").trim();
+    if (!body || /^\[?PASS\]?\.?$/i.test(body)) continue;
+    blocks.push({ persona: name, text: body });
+  }
+  return blocks;
+}
+
+function PlayRoomButton({ message }: { message: UIMessage }) {
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const [current, setCurrent] = useState<"kaleb" | "irony" | "vee" | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const cancelledRef = useRef(false);
+
+  const fullText = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
+  if (blocks.length === 0) return null;
+
+  const stop = () => {
+    cancelledRef.current = true;
+    const el = audioRef.current;
+    if (el) {
+      el.pause();
+      el.src = "";
+    }
+    audioRef.current = null;
+    setCurrent(null);
+    setState("idle");
+  };
+
+  const playOne = (persona: "kaleb" | "irony" | "vee", text: string) =>
+    new Promise<void>(async (resolve, reject) => {
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ persona, text }),
+        });
+        if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          audioRef.current = null;
+          resolve();
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error(`Playback failed for ${persona}`));
+        };
+        await audio.play();
+      } catch (err) {
+        reject(err as Error);
+      }
+    });
+
+  const playAll = async () => {
+    if (state === "playing" || state === "loading") {
+      stop();
+      return;
+    }
+    cancelledRef.current = false;
+    setState("loading");
+    try {
+      for (const block of blocks) {
+        if (cancelledRef.current) break;
+        setCurrent(block.persona);
+        setState("playing");
+        await playOne(block.persona, block.text);
+      }
+      if (!cancelledRef.current) {
+        setCurrent(null);
+        setState("idle");
+      }
+    } catch (err) {
+      console.error("[PlayRoom]", err);
+      setCurrent(null);
+      setState("error");
+    }
+  };
+
+  const label =
+    state === "loading" ? "Loading…" :
+    state === "playing" ? `Stop (${current ?? ""})` :
+    state === "error" ? "Retry Room" :
+    "▶ Play the Room";
+
+  return (
+    <button
+      type="button"
+      onClick={playAll}
+      className="inline-flex items-center gap-1 rounded border border-white/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-white opacity-90 transition-opacity hover:opacity-100"
+      aria-label={label}
+      title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
