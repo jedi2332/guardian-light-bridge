@@ -804,12 +804,10 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
     <button
       type="button"
       onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
+        const ok = await copyTextSafe(text);
+        if (ok) {
           setCopied(true);
           setTimeout(() => setCopied(false), 2000);
-        } catch {
-          /* ignore */
         }
       }}
       className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
@@ -820,6 +818,40 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
       {copied ? "Copied" : "Copy"}
     </button>
   );
+}
+
+// Clipboard helper with a legacy fallback. Some mobile/preview contexts
+// reject navigator.clipboard.writeText (permissions, insecure origin,
+// iframe policy) — fall back to a hidden textarea + execCommand so Copy
+// NEVER silently no-ops and Jed never loses data.
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* fall through to legacy path */
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "0";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function PlayVoiceButton({
