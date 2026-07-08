@@ -34,6 +34,25 @@ export const KALEB_VOICE_LOCK = {
   },
 } as const;
 
-export function personaVoiceLock(persona: "kaleb" | "irony") {
-  return persona === "irony" ? IRONY_VOICE_LOCK : KALEB_VOICE_LOCK;
+// Vee — Phoenix Tether. Jed's pick is Riley (teen/relatable) but ElevenLabs
+// hasn't been reachable to pull that exact voice ID yet, so we hold Lily
+// (warm, youthful, unshakable) as the stand-in. Swap voiceId to Riley's
+// once we can pull it from Jed's library.
+export const VEE_VOICE_LOCK = {
+  provider: "elevenlabs" as const,
+  voiceId: "pFZP5JQG7iQjIQuC4Bku", // Lily (placeholder for Riley)
+  model_id: "eleven_multilingual_v2",
+  voice_settings: {
+    stability: 0.45,
+    similarity_boost: 0.85,
+    style: 0.55,
+    use_speaker_boost: true,
+    speed: 1.0,
+  },
+} as const;
+
+export function personaVoiceLock(persona: "kaleb" | "irony" | "vee") {
+  if (persona === "irony") return IRONY_VOICE_LOCK;
+  if (persona === "vee") return VEE_VOICE_LOCK;
+  return KALEB_VOICE_LOCK;
 }
