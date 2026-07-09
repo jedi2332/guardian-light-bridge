@@ -1062,13 +1062,16 @@ function PlayVoiceButton({
   const [provider, setProvider] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastAutoPlayKeyRef = useRef<string | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
-  if (!text) return null;
 
   const stop = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     const el = audioRef.current;
     if (el) {
       el.pause();
@@ -1090,22 +1093,18 @@ function PlayVoiceButton({
       stop();
       return;
     }
+    stopAllVoicePlayback();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setState("loading");
     setProvider(null);
     try {
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ persona, text }),
-      });
-      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
-      const blob = await res.blob();
-      if (!blob.type.includes("audio") && blob.size === 0) throw new Error("No voice audio returned");
+      const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
+      abortControllerRef.current = null;
       const url = URL.createObjectURL(blob);
       objectUrlRef.current = url;
       const audio = new Audio(url);
       audioRef.current = audio;
-      const voiceProvider = res.headers.get("X-Voice-Provider");
       setProvider(voiceProvider);
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -1122,6 +1121,11 @@ function PlayVoiceButton({
       setState(voiceProvider === "elevenlabs" ? "playing" : "fallback");
       await audio.play();
     } catch (err) {
+      abortControllerRef.current = null;
+      if (isAbortError(err)) {
+        setState("idle");
+        return;
+      }
       console.error("[PlayVoice]", err);
       if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
         setProvider("browser-emergency");
@@ -1134,9 +1138,22 @@ function PlayVoiceButton({
 
   useEffect(() => {
     if (!autoPlay || !text) return;
+    const autoKey = `${message.id}:${cleanVoiceText(text)}`;
+    if (lastAutoPlayKeyRef.current === autoKey) return;
+    lastAutoPlayKeyRef.current = autoKey;
     void play(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, text]);
+  }, [autoPlay, message.id, text]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("war-room:voice-stop", stop);
+    return () => {
+      window.removeEventListener("war-room:voice-stop", stop);
+      stop();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!text) return null;
 
@@ -1200,6 +1217,8 @@ function PlayRoomButton({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
+  const abortControllersRef = useRef<Set<AbortController>>(new Set());
+  const lastAutoPlayKeyRef = useRef<string | null>(null);
 
   const fullText = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
@@ -1209,6 +1228,8 @@ function PlayRoomButton({
 
   const stop = () => {
     cancelledRef.current = true;
+    abortControllersRef.current.forEach((controller) => controller.abort());
+    abortControllersRef.current.clear();
     const el = audioRef.current;
     if (el) {
       el.pause();
@@ -1225,13 +1246,13 @@ function PlayRoomButton({
   };
 
   const fetchVoiceClip = async (persona: "kaleb" | "irony" | "vee", text: string) => {
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ persona, text }),
-    });
-    if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
-    return { blob: await res.blob(), provider: res.headers.get("X-Voice-Provider") };
+    const controller = new AbortController();
+    abortControllersRef.current.add(controller);
+    try {
+      return await getVoiceClip(persona, text, controller.signal);
+    } finally {
+      abortControllersRef.current.delete(controller);
+    }
   };
 
   const playBlob = (persona: "kaleb" | "irony" | "vee", blob: Blob) =>
@@ -1260,10 +1281,12 @@ function PlayRoomButton({
 
   const playAll = async () => {
     onAutoPlayConsumed?.();
+    if (!fullText || blocks.length === 0) return;
     if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
+    stopAllVoicePlayback();
     cancelledRef.current = false;
     setState("loading");
     try {
@@ -1284,6 +1307,11 @@ function PlayRoomButton({
         setState("idle");
       }
     } catch (err) {
+      if (isAbortError(err)) {
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
       console.error("[PlayRoom]", err);
       const remaining = blocks
         .map((block) => `${block.persona}: ${block.text}`)
@@ -1303,9 +1331,22 @@ function PlayRoomButton({
 
   useEffect(() => {
     if (!autoPlay || blocks.length === 0) return;
+    const autoKey = `${message.id}:${blocks.map((block) => `${block.persona}:${cleanVoiceText(block.text)}`).join("|")}`;
+    if (lastAutoPlayKeyRef.current === autoKey) return;
+    lastAutoPlayKeyRef.current = autoKey;
     void playAll();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, blocks.length]);
+  }, [autoPlay, message.id, blocks.length]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("war-room:voice-stop", stop);
+    return () => {
+      window.removeEventListener("war-room:voice-stop", stop);
+      stop();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (blocks.length === 0) return null;
 
