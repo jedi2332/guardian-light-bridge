@@ -43,6 +43,7 @@ function cleanForTTS(text: string): string {
 async function tryElevenLabs(
   persona: VoicePersona,
   clean: string,
+  signal: AbortSignal,
 ): Promise<{ response: Response } | { failure: ElevenLabsFailure }> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
@@ -51,7 +52,7 @@ async function tryElevenLabs(
   const lock = personaVoiceLock(persona);
   try {
     const upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${lock.voiceId}?output_format=mp3_44100_128`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${lock.voiceId}/stream?output_format=mp3_44100_128`,
       {
         method: "POST",
         headers: {
@@ -63,6 +64,7 @@ async function tryElevenLabs(
           model_id: lock.model_id,
           voice_settings: lock.voice_settings,
         }),
+        signal,
       },
     );
     if (!upstream.ok) {
@@ -100,6 +102,7 @@ async function tryLovableAI(
   persona: VoicePersona,
   clean: string,
   primaryFailure: ElevenLabsFailure,
+  signal: AbortSignal,
 ): Promise<Response> {
   const key = process.env.LOVABLE_API_KEY;
   if (!key) {
@@ -124,6 +127,7 @@ async function tryLovableAI(
         instructions: v.instructions,
         response_format: "mp3",
       }),
+      signal,
     },
   );
   if (!upstream.ok) {
@@ -160,23 +164,30 @@ export const Route = createFileRoute("/api/tts")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const { persona, text } = (await request.json()) as TtsBody;
-        if (typeof text !== "string" || !text.trim()) {
-          return new Response("Missing text", { status: 400 });
+        try {
+          const { persona, text } = (await request.json()) as TtsBody;
+          if (typeof text !== "string" || !text.trim()) {
+            return new Response("Missing text", { status: 400 });
+          }
+          if (persona !== "kaleb" && persona !== "irony" && persona !== "vee") {
+            return new Response(
+              `Voice not wired for persona="${String(persona)}"`,
+              { status: 400 },
+            );
+          }
+          const clean = cleanForTTS(text);
+          if (!clean) {
+            return new Response("No speakable text", { status: 400 });
+          }
+          const el = await tryElevenLabs(persona, clean, request.signal);
+          if ("response" in el) return el.response;
+          return tryLovableAI(persona, clean, el.failure, request.signal);
+        } catch (err) {
+          if (request.signal.aborted) {
+            return new Response(null, { status: 499 });
+          }
+          throw err;
         }
-        if (persona !== "kaleb" && persona !== "irony" && persona !== "vee") {
-          return new Response(
-            `Voice not wired for persona="${String(persona)}"`,
-            { status: 400 },
-          );
-        }
-        const clean = cleanForTTS(text);
-        if (!clean) {
-          return new Response("No speakable text", { status: 400 });
-        }
-        const el = await tryElevenLabs(persona, clean);
-        if ("response" in el) return el.response;
-        return tryLovableAI(persona, clean, el.failure);
       },
     },
   },

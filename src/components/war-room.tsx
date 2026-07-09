@@ -74,6 +74,8 @@ const STORAGE_KEY = "war-room:messages:v1";
 const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
+const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
+const VOICES_PREF_VERSION = "2";
 const DB_NAME = "war-room-persistence";
 const DB_STORE = "state";
 const DB_MESSAGES_KEY = "messages";
@@ -118,6 +120,154 @@ function loadPersona(): PersonaKey {
   if (typeof window === "undefined") return "room";
   const raw = window.localStorage.getItem(PERSONA_KEY);
   return raw && raw in PERSONAS ? (raw as PersonaKey) : "room";
+}
+
+function loadVoicePreference(): boolean {
+  if (typeof window === "undefined") return true;
+  // Default ON like Jed asked. The last build forcibly wrote "0", so ignore
+  // that stale value once; after this version marker exists, Jed's toggle wins.
+  if (window.localStorage.getItem(VOICES_PREF_VERSION_KEY) !== VOICES_PREF_VERSION) return true;
+  return window.localStorage.getItem(VOICES_KEY) !== "0";
+}
+
+type CachedVoiceClip = { blob: Blob; provider: string | null };
+
+const MAX_VOICE_CACHE_ITEMS = 36;
+const VOICE_CACHE_PREFIX = "tts-clip";
+const voiceClipMemory = new Map<string, CachedVoiceClip>();
+const voiceClipRequests = new Map<string, Promise<CachedVoiceClip>>();
+
+function cleanVoiceText(text: string): string {
+  return text
+    .replace(/\[SFX:[^\]]*\]/gi, "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/[*_`>#]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 2500);
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  if (typeof crypto === "undefined" || !crypto.subtle) {
+    return encodeURIComponent(input.slice(0, 500));
+  }
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function voiceCacheKey(
+  persona: "kaleb" | "irony" | "vee",
+  text: string,
+): Promise<string> {
+  return `${VOICE_CACHE_PREFIX}:${persona}:${await sha256Hex(cleanVoiceText(text))}`;
+}
+
+function rememberVoiceClip(key: string, clip: CachedVoiceClip) {
+  if (voiceClipMemory.has(key)) voiceClipMemory.delete(key);
+  voiceClipMemory.set(key, clip);
+  while (voiceClipMemory.size > MAX_VOICE_CACHE_ITEMS) {
+    const oldest = voiceClipMemory.keys().next().value;
+    if (!oldest) break;
+    voiceClipMemory.delete(oldest);
+  }
+}
+
+async function readCachedVoiceClip(key: string): Promise<CachedVoiceClip | null> {
+  const memory = voiceClipMemory.get(key);
+  if (memory) return memory;
+  if (typeof window === "undefined" || !("indexedDB" in window)) return null;
+  try {
+    const db = await openPersistenceDb();
+    const stored = await new Promise<{ blob?: Blob; provider?: string | null } | null>((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readonly");
+      const request = tx.objectStore(DB_STORE).get(key);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    });
+    if (stored?.blob instanceof Blob) {
+      const clip = { blob: stored.blob, provider: stored.provider ?? null };
+      rememberVoiceClip(key, clip);
+      return clip;
+    }
+  } catch {
+    /* audio cache unavailable */
+  }
+  return null;
+}
+
+async function writeCachedVoiceClip(key: string, clip: CachedVoiceClip): Promise<void> {
+  rememberVoiceClip(key, clip);
+  if (typeof window === "undefined" || !("indexedDB" in window)) return;
+  try {
+    const db = await openPersistenceDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DB_STORE, "readwrite");
+      tx.objectStore(DB_STORE).put(
+        { blob: clip.blob, provider: clip.provider, createdAt: Date.now() },
+        key,
+      );
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error);
+      };
+    });
+  } catch {
+    /* audio cache unavailable */
+  }
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
+
+async function getVoiceClip(
+  persona: "kaleb" | "irony" | "vee",
+  text: string,
+  signal?: AbortSignal,
+): Promise<CachedVoiceClip> {
+  const clean = cleanVoiceText(text);
+  if (!clean) throw new Error("No speakable text");
+  const key = await voiceCacheKey(persona, clean);
+  const cached = await readCachedVoiceClip(key);
+  if (cached) return cached;
+  const existing = voiceClipRequests.get(key);
+  if (existing) return existing;
+
+  const request = fetch("/api/tts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ persona, text: clean }),
+    signal,
+  })
+    .then(async (res) => {
+      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+      const blob = await res.blob();
+      if (!blob.type.includes("audio") && blob.size === 0) throw new Error("No voice audio returned");
+      const clip = { blob, provider: res.headers.get("X-Voice-Provider") };
+      await writeCachedVoiceClip(key, clip);
+      return clip;
+    })
+    .finally(() => {
+      voiceClipRequests.delete(key);
+    });
+
+  voiceClipRequests.set(key, request);
+  return request;
+}
+
+function stopAllVoicePlayback() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event("war-room:voice-stop"));
+  window.speechSynthesis?.cancel();
 }
 
 function formatChatForCopy(messages: UIMessage[]): string {
@@ -290,26 +440,14 @@ export function WarRoom() {
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
-  // Voices default OFF so nothing gets billed until Jed clicks it on.
-  // NOTE: init to false on server + first client render so SSR HTML matches;
-  // then hydrate the real value from localStorage in an effect. Reading
-  // localStorage in useState caused a hydration mismatch that made the
-  // header tree (including Copy) act frozen on the first click.
-  const [voicesOn, setVoicesOn] = useState<boolean>(false);
-  const [voicesHydrated, setVoicesHydrated] = useState(false);
+  const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    window.speechSynthesis?.cancel();
-    window.localStorage.setItem(VOICES_KEY, "0");
-    setVoicesOn(false);
-    setVoicesHydrated(true);
-  }, []);
-  useEffect(() => {
-    if (!voicesHydrated) return;
     if (typeof window !== "undefined") {
+      window.localStorage.setItem(VOICES_PREF_VERSION_KEY, VOICES_PREF_VERSION);
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
+      if (!voicesOn) stopAllVoicePlayback();
     }
-  }, [voicesOn, voicesHydrated]);
+  }, [voicesOn]);
   const personaRef = useRef(persona);
   const autoVoicePrimedRef = useRef(false);
   const spokenAssistantIdsRef = useRef<Set<string>>(new Set());
@@ -370,7 +508,11 @@ export function WarRoom() {
       autoVoicePrimedRef.current = true;
       return;
     }
-    if (!voicesOn || status !== "ready" || !latestAssistantMessageId) return;
+    if (status !== "ready" || !latestAssistantMessageId) return;
+    if (!voicesOn) {
+      spokenAssistantIdsRef.current.add(latestAssistantMessageId);
+      return;
+    }
     if (spokenAssistantIdsRef.current.has(latestAssistantMessageId)) return;
     spokenAssistantIdsRef.current.add(latestAssistantMessageId);
     setAutoVoiceMessageId(latestAssistantMessageId);
@@ -466,7 +608,7 @@ export function WarRoom() {
               title={
                 voicesOn
                   ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
-                  : "Voices OFF — no ElevenLabs calls, no spend."
+                  : "Voices OFF — new replies will stay silent until you turn this back on."
               }
             >
               {voicesOn ? (
@@ -925,13 +1067,16 @@ function PlayVoiceButton({
   const [provider, setProvider] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastAutoPlayKeyRef = useRef<string | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
-  if (!text) return null;
 
   const stop = () => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     const el = audioRef.current;
     if (el) {
       el.pause();
@@ -953,22 +1098,18 @@ function PlayVoiceButton({
       stop();
       return;
     }
+    stopAllVoicePlayback();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setState("loading");
     setProvider(null);
     try {
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ persona, text }),
-      });
-      if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
-      const blob = await res.blob();
-      if (!blob.type.includes("audio") && blob.size === 0) throw new Error("No voice audio returned");
+      const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
+      abortControllerRef.current = null;
       const url = URL.createObjectURL(blob);
       objectUrlRef.current = url;
       const audio = new Audio(url);
       audioRef.current = audio;
-      const voiceProvider = res.headers.get("X-Voice-Provider");
       setProvider(voiceProvider);
       audio.onended = () => {
         URL.revokeObjectURL(url);
@@ -985,6 +1126,11 @@ function PlayVoiceButton({
       setState(voiceProvider === "elevenlabs" ? "playing" : "fallback");
       await audio.play();
     } catch (err) {
+      abortControllerRef.current = null;
+      if (isAbortError(err)) {
+        setState("idle");
+        return;
+      }
       console.error("[PlayVoice]", err);
       if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
         setProvider("browser-emergency");
@@ -997,9 +1143,22 @@ function PlayVoiceButton({
 
   useEffect(() => {
     if (!autoPlay || !text) return;
+    const autoKey = `${message.id}:${cleanVoiceText(text)}`;
+    if (lastAutoPlayKeyRef.current === autoKey) return;
+    lastAutoPlayKeyRef.current = autoKey;
     void play(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, text]);
+  }, [autoPlay, message.id, text]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("war-room:voice-stop", stop);
+    return () => {
+      window.removeEventListener("war-room:voice-stop", stop);
+      stop();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!text) return null;
 
@@ -1063,6 +1222,8 @@ function PlayRoomButton({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
+  const abortControllersRef = useRef<Set<AbortController>>(new Set());
+  const lastAutoPlayKeyRef = useRef<string | null>(null);
 
   const fullText = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
@@ -1072,6 +1233,8 @@ function PlayRoomButton({
 
   const stop = () => {
     cancelledRef.current = true;
+    abortControllersRef.current.forEach((controller) => controller.abort());
+    abortControllersRef.current.clear();
     const el = audioRef.current;
     if (el) {
       el.pause();
@@ -1088,13 +1251,13 @@ function PlayRoomButton({
   };
 
   const fetchVoiceClip = async (persona: "kaleb" | "irony" | "vee", text: string) => {
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ persona, text }),
-    });
-    if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
-    return { blob: await res.blob(), provider: res.headers.get("X-Voice-Provider") };
+    const controller = new AbortController();
+    abortControllersRef.current.add(controller);
+    try {
+      return await getVoiceClip(persona, text, controller.signal);
+    } finally {
+      abortControllersRef.current.delete(controller);
+    }
   };
 
   const playBlob = (persona: "kaleb" | "irony" | "vee", blob: Blob) =>
@@ -1123,10 +1286,12 @@ function PlayRoomButton({
 
   const playAll = async () => {
     onAutoPlayConsumed?.();
+    if (!fullText || blocks.length === 0) return;
     if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
+    stopAllVoicePlayback();
     cancelledRef.current = false;
     setState("loading");
     try {
@@ -1147,6 +1312,11 @@ function PlayRoomButton({
         setState("idle");
       }
     } catch (err) {
+      if (isAbortError(err)) {
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
       console.error("[PlayRoom]", err);
       const remaining = blocks
         .map((block) => `${block.persona}: ${block.text}`)
@@ -1166,9 +1336,22 @@ function PlayRoomButton({
 
   useEffect(() => {
     if (!autoPlay || blocks.length === 0) return;
+    const autoKey = `${message.id}:${blocks.map((block) => `${block.persona}:${cleanVoiceText(block.text)}`).join("|")}`;
+    if (lastAutoPlayKeyRef.current === autoKey) return;
+    lastAutoPlayKeyRef.current = autoKey;
     void playAll();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay, blocks.length]);
+  }, [autoPlay, message.id, blocks.length]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.addEventListener("war-room:voice-stop", stop);
+    return () => {
+      window.removeEventListener("war-room:voice-stop", stop);
+      stop();
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (blocks.length === 0) return null;
 
