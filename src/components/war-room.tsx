@@ -893,6 +893,21 @@ async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
+function speakWithBrowser(text: string, onDone?: () => void): boolean {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
+  const clean = text.replace(/\[SFX:[^\]]*\]/gi, "").replace(/[*_`>#]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return false;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(clean.slice(0, 1800));
+  utterance.lang = "en-US";
+  utterance.rate = 0.98;
+  utterance.pitch = 1;
+  utterance.onend = () => onDone?.();
+  utterance.onerror = () => onDone?.();
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
 function PlayVoiceButton({
   message,
   persona,
@@ -931,7 +946,7 @@ function PlayVoiceButton({
 
   const play = async (forceStart = false) => {
     onAutoPlayConsumed?.();
-    if (state === "playing" || state === "loading") {
+    if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
@@ -1096,7 +1111,7 @@ function PlayRoomButton({
           objectUrlRef.current = null;
           reject(new Error(`Playback failed for ${persona}`));
         };
-        await audio.play();
+        audio.play().catch(reject);
       } catch (err) {
         reject(err as Error);
       }
@@ -1104,7 +1119,7 @@ function PlayRoomButton({
 
   const playAll = async () => {
     onAutoPlayConsumed?.();
-    if (state === "playing" || state === "loading") {
+    if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
@@ -1161,7 +1176,7 @@ function PlayRoomButton({
   return (
     <button
       type="button"
-      onClick={playAll}
+      onClick={() => void playAll()}
       className="inline-flex items-center gap-1 rounded border border-white/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-white opacity-90 transition-opacity hover:opacity-100"
       aria-label={label}
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
