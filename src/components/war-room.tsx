@@ -309,6 +309,9 @@ export function WarRoom() {
     }
   }, [voicesOn, voicesHydrated]);
   const personaRef = useRef(persona);
+  const autoVoicePrimedRef = useRef(false);
+  const spokenAssistantIdsRef = useRef<Set<string>>(new Set());
+  const [autoVoiceMessageId, setAutoVoiceMessageId] = useState<string | null>(null);
   useEffect(() => {
     personaRef.current = persona;
     if (typeof window !== "undefined") window.localStorage.setItem(PERSONA_KEY, persona);
@@ -348,6 +351,28 @@ export function WarRoom() {
       cancelled = true;
     };
   }, [setMessages]);
+
+  const latestAssistantMessageId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant") return messages[i].id;
+    }
+    return null;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!persistenceReady) return;
+    if (!autoVoicePrimedRef.current) {
+      for (const message of messages) {
+        if (message.role === "assistant") spokenAssistantIdsRef.current.add(message.id);
+      }
+      autoVoicePrimedRef.current = true;
+      return;
+    }
+    if (!voicesOn || status !== "ready" || !latestAssistantMessageId) return;
+    if (spokenAssistantIdsRef.current.has(latestAssistantMessageId)) return;
+    spokenAssistantIdsRef.current.add(latestAssistantMessageId);
+    setAutoVoiceMessageId(latestAssistantMessageId);
+  }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn]);
 
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
   useEffect(() => {
@@ -566,10 +591,19 @@ export function WarRoom() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
                         {voicesOn && (persona === "kaleb" || persona === "irony" || persona === "vee") && (
-                          <PlayVoiceButton message={m} persona={persona} />
+                          <PlayVoiceButton
+                            message={m}
+                            persona={persona}
+                            autoPlay={autoVoiceMessageId === m.id}
+                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                          />
                         )}
                         {voicesOn && persona === "room" && (
-                          <PlayRoomButton message={m} />
+                          <PlayRoomButton
+                            message={m}
+                            autoPlay={autoVoiceMessageId === m.id}
+                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                          />
                         )}
                       </div>
                     </>
