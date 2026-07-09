@@ -74,6 +74,8 @@ const STORAGE_KEY = "war-room:messages:v1";
 const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
+const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
+const VOICES_PREF_VERSION = "2";
 const DB_NAME = "war-room-persistence";
 const DB_STORE = "state";
 const DB_MESSAGES_KEY = "messages";
@@ -122,7 +124,9 @@ function loadPersona(): PersonaKey {
 
 function loadVoicePreference(): boolean {
   if (typeof window === "undefined") return true;
-  // Default ON like Jed asked. Only an explicit saved "0" keeps them muted.
+  // Default ON like Jed asked. The last build forcibly wrote "0", so ignore
+  // that stale value once; after this version marker exists, Jed's toggle wins.
+  if (window.localStorage.getItem(VOICES_PREF_VERSION_KEY) !== VOICES_PREF_VERSION) return true;
   return window.localStorage.getItem(VOICES_KEY) !== "0";
 }
 
@@ -439,6 +443,7 @@ export function WarRoom() {
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   useEffect(() => {
     if (typeof window !== "undefined") {
+      window.localStorage.setItem(VOICES_PREF_VERSION_KEY, VOICES_PREF_VERSION);
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
       if (!voicesOn) stopAllVoicePlayback();
     }
