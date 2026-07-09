@@ -509,10 +509,10 @@ export function WarRoom() {
       return;
     }
     if (status !== "ready" || !latestAssistantMessageId) return;
-    if (!voicesOn) {
-      spokenAssistantIdsRef.current.add(latestAssistantMessageId);
-      return;
-    }
+    // If voices are OFF, don't mark this reply "spoken" — that way the
+    // moment Jed flips the toggle back on, the latest reply auto-fires
+    // instead of forcing him to tap the play button under the bubble.
+    if (!voicesOn) return;
     if (spokenAssistantIdsRef.current.has(latestAssistantMessageId)) return;
     spokenAssistantIdsRef.current.add(latestAssistantMessageId);
     setAutoVoiceMessageId(latestAssistantMessageId);
