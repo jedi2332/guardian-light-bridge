@@ -20,7 +20,7 @@ function Index() {
   // the empty SSR pass and hydrates once with real data.
   return (
     <ClientOnly fallback={<RoomFallback />}>
-      {() => <WarRoom />}
+      <WarRoom />
     </ClientOnly>
   );
 }
