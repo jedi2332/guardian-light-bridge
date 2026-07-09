@@ -309,6 +309,9 @@ export function WarRoom() {
     }
   }, [voicesOn, voicesHydrated]);
   const personaRef = useRef(persona);
+  const autoVoicePrimedRef = useRef(false);
+  const spokenAssistantIdsRef = useRef<Set<string>>(new Set());
+  const [autoVoiceMessageId, setAutoVoiceMessageId] = useState<string | null>(null);
   useEffect(() => {
     personaRef.current = persona;
     if (typeof window !== "undefined") window.localStorage.setItem(PERSONA_KEY, persona);
@@ -348,6 +351,28 @@ export function WarRoom() {
       cancelled = true;
     };
   }, [setMessages]);
+
+  const latestAssistantMessageId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "assistant") return messages[i].id;
+    }
+    return null;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!persistenceReady) return;
+    if (!autoVoicePrimedRef.current) {
+      for (const message of messages) {
+        if (message.role === "assistant") spokenAssistantIdsRef.current.add(message.id);
+      }
+      autoVoicePrimedRef.current = true;
+      return;
+    }
+    if (!voicesOn || status !== "ready" || !latestAssistantMessageId) return;
+    if (spokenAssistantIdsRef.current.has(latestAssistantMessageId)) return;
+    spokenAssistantIdsRef.current.add(latestAssistantMessageId);
+    setAutoVoiceMessageId(latestAssistantMessageId);
+  }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn]);
 
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
   useEffect(() => {
@@ -566,10 +591,19 @@ export function WarRoom() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
                         {voicesOn && (persona === "kaleb" || persona === "irony" || persona === "vee") && (
-                          <PlayVoiceButton message={m} persona={persona} />
+                          <PlayVoiceButton
+                            message={m}
+                            persona={persona}
+                            autoPlay={autoVoiceMessageId === m.id}
+                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                          />
                         )}
                         {voicesOn && persona === "room" && (
-                          <PlayRoomButton message={m} />
+                          <PlayRoomButton
+                            message={m}
+                            autoPlay={autoVoiceMessageId === m.id}
+                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                          />
                         )}
                       </div>
                     </>
@@ -859,15 +893,36 @@ async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
+function speakWithBrowser(text: string, onDone?: () => void): boolean {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
+  const clean = text.replace(/\[SFX:[^\]]*\]/gi, "").replace(/[*_`>#]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return false;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(clean.slice(0, 1800));
+  utterance.lang = "en-US";
+  utterance.rate = 0.98;
+  utterance.pitch = 1;
+  utterance.onend = () => onDone?.();
+  utterance.onerror = () => onDone?.();
+  window.speechSynthesis.speak(utterance);
+  return true;
+}
+
 function PlayVoiceButton({
   message,
   persona,
+  autoPlay = false,
+  onAutoPlayConsumed,
 }: {
   message: UIMessage;
   persona: "kaleb" | "irony" | "vee";
+  autoPlay?: boolean;
+  onAutoPlayConsumed?: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "fallback" | "error">("idle");
+  const [provider, setProvider] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
@@ -880,16 +935,23 @@ function PlayVoiceButton({
       el.pause();
       el.src = "";
     }
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     audioRef.current = null;
     setState("idle");
   };
 
-  const play = async () => {
-    if (state === "playing" || state === "loading") {
+  const play = async (forceStart = false) => {
+    onAutoPlayConsumed?.();
+    if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
     setState("loading");
+    setProvider(null);
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
@@ -898,35 +960,54 @@ function PlayVoiceButton({
       });
       if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
       const blob = await res.blob();
+      if (!blob.type.includes("audio") && blob.size === 0) throw new Error("No voice audio returned");
       const url = URL.createObjectURL(blob);
+      objectUrlRef.current = url;
       const audio = new Audio(url);
       audioRef.current = audio;
+      const voiceProvider = res.headers.get("X-Voice-Provider");
+      setProvider(voiceProvider);
       audio.onended = () => {
         URL.revokeObjectURL(url);
+        objectUrlRef.current = null;
         audioRef.current = null;
         setState("idle");
       };
       audio.onerror = () => {
         URL.revokeObjectURL(url);
-        setState("error");
+        objectUrlRef.current = null;
+        speakWithBrowser(text, () => setState("idle"));
+        setState("fallback");
       };
-      setState("playing");
+      setState(voiceProvider === "elevenlabs" ? "playing" : "fallback");
       await audio.play();
     } catch (err) {
       console.error("[PlayVoice]", err);
-      setState("error");
+      if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
+        setProvider("browser-emergency");
+        setState("fallback");
+      } else {
+        setState("error");
+      }
     }
   };
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    void play(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlay]);
 
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
+    state === "fallback" ? "Fallback voice" :
     state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : persona === "irony" ? "Irony" : "Vee"}`;
 
   return (
     <button
       type="button"
-      onClick={play}
+      onClick={() => void play(true)}
       className={cn(
         "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
         persona === "kaleb"
@@ -936,7 +1017,7 @@ function PlayVoiceButton({
           : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
       )}
       aria-label={label}
-      title={label}
+      title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Fallback voice active — reconnect ElevenLabs for locked voice" : label}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
@@ -963,10 +1044,19 @@ function parseRoomBlocks(
   return blocks;
 }
 
-function PlayRoomButton({ message }: { message: UIMessage }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+function PlayRoomButton({
+  message,
+  autoPlay = false,
+  onAutoPlayConsumed,
+}: {
+  message: UIMessage;
+  autoPlay?: boolean;
+  onAutoPlayConsumed?: () => void;
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "fallback" | "error">("idle");
   const [current, setCurrent] = useState<"kaleb" | "irony" | "vee" | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
 
   const fullText = message.parts
@@ -983,52 +1073,70 @@ function PlayRoomButton({ message }: { message: UIMessage }) {
       el.pause();
       el.src = "";
     }
+    if (objectUrlRef.current) {
+      URL.revokeObjectURL(objectUrlRef.current);
+      objectUrlRef.current = null;
+    }
+    if (typeof window !== "undefined") window.speechSynthesis?.cancel();
     audioRef.current = null;
     setCurrent(null);
     setState("idle");
   };
 
-  const playOne = (persona: "kaleb" | "irony" | "vee", text: string) =>
-    new Promise<void>(async (resolve, reject) => {
+  const fetchVoiceClip = async (persona: "kaleb" | "irony" | "vee", text: string) => {
+    const res = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ persona, text }),
+    });
+    if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
+    return { blob: await res.blob(), provider: res.headers.get("X-Voice-Provider") };
+  };
+
+  const playBlob = (persona: "kaleb" | "irony" | "vee", blob: Blob) =>
+    new Promise<void>((resolve, reject) => {
       try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ persona, text }),
-        });
-        if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
-        const blob = await res.blob();
         const url = URL.createObjectURL(blob);
+        objectUrlRef.current = url;
         const audio = new Audio(url);
         audioRef.current = audio;
         audio.onended = () => {
           URL.revokeObjectURL(url);
+          objectUrlRef.current = null;
           audioRef.current = null;
           resolve();
         };
         audio.onerror = () => {
           URL.revokeObjectURL(url);
+          objectUrlRef.current = null;
           reject(new Error(`Playback failed for ${persona}`));
         };
-        await audio.play();
+        audio.play().catch(reject);
       } catch (err) {
         reject(err as Error);
       }
     });
 
   const playAll = async () => {
-    if (state === "playing" || state === "loading") {
+    onAutoPlayConsumed?.();
+    if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
     }
     cancelledRef.current = false;
     setState("loading");
     try {
-      for (const block of blocks) {
+      let nextClip: Promise<{ blob: Blob; provider: string | null }> | null = null;
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
         if (cancelledRef.current) break;
+        const clip = nextClip ?? fetchVoiceClip(block.persona, block.text);
+        const following = blocks[i + 1];
+        nextClip = following ? fetchVoiceClip(following.persona, following.text) : null;
+        const { blob, provider } = await clip;
         setCurrent(block.persona);
-        setState("playing");
-        await playOne(block.persona, block.text);
+        setState(provider === "elevenlabs" ? "playing" : "fallback");
+        await playBlob(block.persona, blob);
       }
       if (!cancelledRef.current) {
         setCurrent(null);
@@ -1036,21 +1144,39 @@ function PlayRoomButton({ message }: { message: UIMessage }) {
       }
     } catch (err) {
       console.error("[PlayRoom]", err);
-      setCurrent(null);
-      setState("error");
+      const remaining = blocks
+        .map((block) => `${block.persona}: ${block.text}`)
+        .join(". ");
+      if (speakWithBrowser(remaining, () => {
+        setCurrent(null);
+        setState("idle");
+      })) {
+        setCurrent(null);
+        setState("fallback");
+      } else {
+        setCurrent(null);
+        setState("error");
+      }
     }
   };
+
+  useEffect(() => {
+    if (!autoPlay) return;
+    void playAll();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPlay]);
 
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
+    state === "fallback" ? "Fallback voice" :
     state === "error" ? "Retry Room" :
     "▶ Play the Room";
 
   return (
     <button
       type="button"
-      onClick={playAll}
+      onClick={() => void playAll()}
       className="inline-flex items-center gap-1 rounded border border-white/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-white opacity-90 transition-opacity hover:opacity-100"
       aria-label={label}
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
