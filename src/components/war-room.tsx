@@ -299,7 +299,9 @@ export function WarRoom() {
   const [voicesHydrated, setVoicesHydrated] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setVoicesOn(window.localStorage.getItem(VOICES_KEY) === "1");
+    window.speechSynthesis?.cancel();
+    window.localStorage.setItem(VOICES_KEY, "0");
+    setVoicesOn(false);
     setVoicesHydrated(true);
   }, []);
   useEffect(() => {
@@ -946,6 +948,7 @@ function PlayVoiceButton({
 
   const play = async (forceStart = false) => {
     onAutoPlayConsumed?.();
+    if (!text) return;
     if (state === "playing" || state === "loading" || state === "fallback") {
       stop();
       return;
@@ -993,10 +996,12 @@ function PlayVoiceButton({
   };
 
   useEffect(() => {
-    if (!autoPlay) return;
+    if (!autoPlay || !text) return;
     void play(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay]);
+  }, [autoPlay, text]);
+
+  if (!text) return null;
 
   const label =
     state === "loading" ? "Loading…" :
@@ -1064,7 +1069,6 @@ function PlayRoomButton({
     .join("")
     .trim();
   const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
-  if (blocks.length === 0) return null;
 
   const stop = () => {
     cancelledRef.current = true;
@@ -1161,10 +1165,12 @@ function PlayRoomButton({
   };
 
   useEffect(() => {
-    if (!autoPlay) return;
+    if (!autoPlay || blocks.length === 0) return;
     void playAll();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPlay]);
+  }, [autoPlay, blocks.length]);
+
+  if (blocks.length === 0) return null;
 
   const label =
     state === "loading" ? "Loading…" :
