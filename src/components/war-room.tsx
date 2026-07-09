@@ -1085,6 +1085,15 @@ function AttachmentPreview({
   filename?: string;
 }) {
   const type = mediaType ?? "";
+  // Trimmed history zeros out `url` on prior-turn attachments — don't render
+  // an <img src=""> for those (React warns and the browser re-fetches the page).
+  if (!url) {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-muted-foreground">
+        📎 {filename ?? "attachment"} <span className="opacity-60">(trimmed)</span>
+      </span>
+    );
+  }
   if (type.startsWith("image/")) {
     return (
       <img
