@@ -34,18 +34,18 @@ export const KALEB_VOICE_LOCK = {
   },
 } as const;
 
-// Vee — Phoenix Tether. Jed's pick is Riley (teen/relatable) but ElevenLabs
-// hasn't been reachable to pull that exact voice ID yet, so we hold Lily
-// (warm, youthful, unshakable) as the stand-in. Swap voiceId to Riley's
-// once we can pull it from Jed's library.
+// Vee — Phoenix Tether. Jed's ask: American, a little youthful (not tween),
+// works for both kiddos and adults for the VG / Parent Vault Guardian roll-up.
+// Locked to Sarah — warm American young-adult, soft-strong big-sister energy,
+// clean enough to read to a 7yo and grounded enough to talk to a parent.
 export const VEE_VOICE_LOCK = {
   provider: "elevenlabs" as const,
-  voiceId: "pFZP5JQG7iQjIQuC4Bku", // Lily (placeholder for Riley)
+  voiceId: "EXAVITQu4vr4xnSDxMaL", // Sarah — American, warm, youthful-adult
   model_id: "eleven_multilingual_v2",
   voice_settings: {
-    stability: 0.45,
+    stability: 0.50,
     similarity_boost: 0.85,
-    style: 0.55,
+    style: 0.45,
     use_speaker_boost: true,
     speed: 1.0,
   },
