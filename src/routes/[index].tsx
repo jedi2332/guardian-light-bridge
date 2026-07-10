@@ -1,18 +1,17 @@
-import { createFileRoute, ClientOnly } from "@tanstack/react-router";
+import { ClientOnly, createFileRoute } from "@tanstack/react-router";
 import { WarRoom } from "@/components/war-room";
 
-export const Route = createFileRoute("/$")({
+export const Route = createFileRoute("/index")({
   head: () => ({
     meta: [
       { title: "War Room — Kaleb, Irony & Vee" },
       {
         name: "description",
-        content:
-          "Jed's War Room. Any stale room URL snaps back into the same saved chat.",
+        content: "Jed's War Room. The old /index room URL opens the same saved chat.",
       },
     ],
   }),
-  component: RoomCatchAll,
+  component: IndexRoom,
 });
 
 function RoomFallback() {
@@ -26,7 +25,7 @@ function RoomFallback() {
   );
 }
 
-function RoomCatchAll() {
+function IndexRoom() {
   return (
     <ClientOnly fallback={<RoomFallback />}>
       <WarRoom />
