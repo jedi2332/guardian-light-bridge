@@ -7,7 +7,10 @@ export const Route = createFileRoute("/")({
 
 function RoomFallback() {
   return (
-    <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+    <div
+      suppressHydrationWarning
+      className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"
+    >
       Loading the War Room…
     </div>
   );
