@@ -105,9 +105,36 @@ function loadMessages(): UIMessage[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && Array.isArray(parsed.messages)) {
+      return parsed.messages as UIMessage[];
+    }
     return Array.isArray(parsed) ? (parsed as UIMessage[]) : [];
   } catch {
     return [];
+  }
+}
+
+function lastMessageId(messages: UIMessage[]): string | null {
+  return messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
+}
+
+function shouldUsePersistedMessages(stored: UIMessage[], backup: UIMessage[]): boolean {
+  if (stored.length === 0) return false;
+  if (backup.length === 0) return true;
+  if (lastMessageId(stored) === lastMessageId(backup)) return false;
+  return stored.length > backup.length;
+}
+
+function saveDraftNow(value: string) {
+  if (typeof window === "undefined") return;
+  try {
+    if (value.length === 0) {
+      window.localStorage.removeItem(DRAFT_KEY);
+    } else {
+      window.localStorage.setItem(DRAFT_KEY, value);
+    }
+  } catch {
+    /* storage unavailable */
   }
 }
 
@@ -388,6 +415,10 @@ async function readPersistedMessages(): Promise<UIMessage[]> {
     const request = tx.objectStore(DB_STORE).get(DB_MESSAGES_KEY);
     request.onsuccess = () => {
       const value = request.result;
+      if (value && typeof value === "object" && Array.isArray(value.messages)) {
+        resolve(value.messages as UIMessage[]);
+        return;
+      }
       resolve(Array.isArray(value) ? (value as UIMessage[]) : []);
     };
     request.onerror = () => reject(request.error);
@@ -400,7 +431,7 @@ async function writePersistedMessages(messages: UIMessage[]): Promise<void> {
   const db = await openPersistenceDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(DB_STORE, "readwrite");
-    tx.objectStore(DB_STORE).put(messages, DB_MESSAGES_KEY);
+    tx.objectStore(DB_STORE).put({ messages, updatedAt: Date.now() }, DB_MESSAGES_KEY);
     tx.oncomplete = () => {
       db.close();
       resolve();
@@ -476,10 +507,11 @@ export function WarRoom() {
 
   useEffect(() => {
     let cancelled = false;
+    const backup = initialRef.current ?? [];
     readPersistedMessages()
       .then((stored) => {
         if (cancelled) return;
-        if (stored.length > 0) setMessages(stored);
+        if (shouldUsePersistedMessages(stored, backup)) setMessages(stored);
       })
       .catch(() => {
         /* browser storage unavailable */
@@ -532,6 +564,16 @@ export function WarRoom() {
   }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const preserveDraft = () => saveDraftNow(textareaRef.current?.value ?? "");
+    window.addEventListener("pagehide", preserveDraft);
+    window.addEventListener("beforeunload", preserveDraft);
+    return () => {
+      window.removeEventListener("pagehide", preserveDraft);
+      window.removeEventListener("beforeunload", preserveDraft);
+    };
+  }, []);
   useEffect(() => {
     if (status === "ready") textareaRef.current?.focus();
   }, [status]);
@@ -786,6 +828,8 @@ export function WarRoom() {
               <ComposerAttachments />
               <PromptInputTextarea
                 ref={textareaRef}
+                autoFocus
+                onChange={(event) => saveDraftNow(event.currentTarget.value)}
                 placeholder={`Talk to ${active.name}…`}
               />
               <PromptInputFooter>
@@ -813,12 +857,7 @@ export function WarRoom() {
 function DraftPersistence() {
   const { textInput } = usePromptInputController();
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (textInput.value.length === 0) {
-      window.localStorage.removeItem(DRAFT_KEY);
-      return;
-    }
-    window.localStorage.setItem(DRAFT_KEY, textInput.value);
+    saveDraftNow(textInput.value);
   }, [textInput.value]);
 
   return null;
