@@ -1476,7 +1476,8 @@ function PlayRoomButton({
   );
 }
 
-function ColoredStrong({ children }: { children?: React.ReactNode }) {
+function ColoredStrong(props: Record<string, unknown> & { children?: React.ReactNode }) {
+  const { children } = props;
   const txt = typeof children === "string" ? children : "";
   if (txt === "Kaleb:" || txt === "Kaleb") {
     return <strong style={{ color: "var(--persona-kaleb)" }}>{children}</strong>;
