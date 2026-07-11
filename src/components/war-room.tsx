@@ -26,7 +26,7 @@ import {
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
 
-type PersonaKey = "room" | "kaleb" | "irony" | "vee";
+type PersonaKey = "room" | "kaleb" | "irony";
 
 const PERSONAS: Record<
   PersonaKey,
