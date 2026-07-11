@@ -354,6 +354,12 @@ function trimForGateway(messages: UIMessage[]): UIMessage[] {
             allowed < capped.length ? capped.slice(0, allowed) + TRUNCATION_NOTICE : capped;
           return { ...part, text: finalText };
         }
+        if (part.type === "file" && isHeavyMedia(part as FileUIPart)) {
+          // Video/audio stays local in the room. Never ship blob URLs or big
+          // media bytes to the chat gateway — that's what causes lockups and
+          // credit-wasting retries.
+          return null;
+        }
         if (part.type === "file" && !isCurrentTurn) {
           // Nuke stale inline attachments from prior turns — keep the memory
           // (filename + mediaType) but drop the huge base64 payload so a
@@ -388,6 +394,9 @@ function compactMessages(messages: UIMessage[]): UIMessage[] {
     ...message,
     parts: message.parts.map((part) => {
       if (part.type !== "file") return part;
+      if (isHeavyMedia(part as FileUIPart)) {
+        return { ...part, url: "" };
+      }
       if (typeof part.url === "string" && part.url.startsWith("data:") && part.url.length > 2_000) {
         return { ...part, url: "" };
       }
@@ -819,7 +828,7 @@ export function WarRoom() {
             <DraftPersistence />
             <PromptInput
               onSubmit={handleSubmit}
-              onError={(err) => setUploadError(err.message)}
+              onError={(err) => setUploadError(uploadErrorMessage(err))}
               multiple
               accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
@@ -876,9 +885,7 @@ function ComposerAttachments() {
             className="inline-flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1 text-xs text-white"
           >
             <FileText className="h-3.5 w-3.5 shrink-0 text-persona-vee" />
-            <span className="max-w-44 truncate text-white sm:max-w-72">
-              {file.filename ?? "attachment"}
-            </span>
+            <AttachmentComposerPreview file={file} />
             <button
               type="button"
               className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-white hover:bg-white/10"
@@ -892,6 +899,44 @@ function ComposerAttachments() {
       </div>
     </PromptInputHeader>
   );
+}
+
+function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
+  const type = file.mediaType ?? "";
+  if (type.startsWith("video/") && file.url) {
+    return (
+      <div className="flex max-w-56 flex-col gap-1 sm:max-w-80">
+        <video src={file.url} controls preload="metadata" className="max-h-24 max-w-full rounded border border-border/60" />
+        <span className="truncate text-white">{file.filename ?? "video"}</span>
+      </div>
+    );
+  }
+  if (type.startsWith("audio/") && file.url) {
+    return (
+      <div className="flex max-w-56 flex-col gap-1 sm:max-w-80">
+        <audio src={file.url} controls preload="metadata" className="w-52 max-w-full" />
+        <span className="truncate text-white">{file.filename ?? "audio"}</span>
+      </div>
+    );
+  }
+  return (
+    <span className="max-w-44 truncate text-white sm:max-w-72">
+      {file.filename ?? "attachment"}
+    </span>
+  );
+}
+
+function uploadErrorMessage(err: { code: string; message: string }) {
+  if (err.code === "max_file_size") {
+    return "That clip is too large for this room. Try one under 500 MB.";
+  }
+  if (err.code === "max_files") {
+    return "The room can hold 10 attachments at once. Remove one and try again.";
+  }
+  if (err.code === "accept") {
+    return "That file type is not allowed here. Videos, audio, images, PDFs, and text files are okay.";
+  }
+  return err.message;
 }
 
 function AttachButton() {
@@ -1443,8 +1488,8 @@ function AttachmentPreview({
   // an <img src=""> for those (React warns and the browser re-fetches the page).
   if (!url) {
     return (
-      <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-muted-foreground">
-        📎 {filename ?? "attachment"} <span className="opacity-60">(trimmed)</span>
+      <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-white">
+        📎 {filename ?? "attachment"} <span className="text-white">(kept local; reattach after refresh to play)</span>
       </span>
     );
   }
@@ -1458,10 +1503,10 @@ function AttachmentPreview({
     );
   }
   if (type.startsWith("video/")) {
-    return <video src={url} controls className="max-h-64 rounded-lg border border-border/60" />;
+    return <video src={url} controls preload="metadata" className="max-h-64 rounded-lg border border-border/60" />;
   }
   if (type.startsWith("audio/")) {
-    return <audio src={url} controls className="w-full" />;
+    return <audio src={url} controls preload="metadata" className="w-full" />;
   }
   return (
     <a
