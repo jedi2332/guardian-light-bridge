@@ -855,7 +855,7 @@ export function WarRoom() {
               multiple
               accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
-              maxFileSize={500 * 1024 * 1024}
+              maxFileSize={4 * 1024 * 1024 * 1024}
             >
               <ComposerAttachments />
               <PromptInputTextarea
