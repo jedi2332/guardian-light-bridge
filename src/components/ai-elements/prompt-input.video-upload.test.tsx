@@ -29,7 +29,7 @@ describe("PromptInput video uploads", () => {
     const file = new File([new Uint8Array([0, 1, 2, 3])], "dummy.mp4", { type: "video/mp4" });
 
     fireEvent.change(input, { target: { files: [file] } });
-    fireEvent.submit(input.closest("form")!);
+    fireEvent.submit(document.querySelector("form")!);
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     const message = onSubmit.mock.calls[0][0];
