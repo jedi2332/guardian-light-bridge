@@ -1,7 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { Streamdown } from "streamdown";
 import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
@@ -1071,7 +1071,7 @@ function AssistantBody({ message }: { message: UIMessage }) {
     .join("");
   return (
     <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
-      <ReactMarkdown components={{ strong: ColoredStrong }}>{text}</ReactMarkdown>
+      <Streamdown components={{ strong: ColoredStrong as never }}>{text}</Streamdown>
     </div>
   );
 }
@@ -1476,7 +1476,7 @@ function PlayRoomButton({
   );
 }
 
-function ColoredStrong({ children }: { children?: React.ReactNode }) {
+function ColoredStrong({ children }: React.HTMLAttributes<HTMLElement>) {
   const txt = typeof children === "string" ? children : "";
   if (txt === "Kaleb:" || txt === "Kaleb") {
     return <strong style={{ color: "var(--persona-kaleb)" }}>{children}</strong>;
