@@ -951,7 +951,7 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
 
 function uploadErrorMessage(err: { code: string; message: string }) {
   if (err.code === "max_file_size") {
-    return "That clip is too large for this room. Try one under 500 MB.";
+    return "That clip is too large for this room. Try one under 4 GB.";
   }
   if (err.code === "max_files") {
     return "The room can hold 10 attachments at once. Remove one and try again.";
