@@ -603,7 +603,10 @@ export function WarRoom() {
         .join("\n");
       textWithAttachments = `${textWithAttachments || "Attached a screen recording — can't inline the bytes, but here's the reference:"}\n\n[Heavy media attached, not sent to the model]\n${notes}`;
     }
-    const passthroughFiles = lightFiles.filter((file) => !shouldInlineFile(file));
+    const passthroughFiles = [
+      ...heavyMedia,
+      ...lightFiles.filter((file) => !shouldInlineFile(file)),
+    ];
     await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
