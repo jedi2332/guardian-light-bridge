@@ -32,6 +32,14 @@ Format:
   real, auditable persona changelog so he can see exactly when, why, and
   by whom the personas were ever touched. No prompt text changed on this
   date. — Jed + Lovable agent.
+- **2026-07-11** — `src/routes/api/chat.ts`, `src/components/war-room.tsx` —
+  Removed Vee from the War Room. The `vee` persona entry and the Vee voice
+  block in the `room` combined prompt are deleted; the Vee tab is gone from
+  the picker. Kaleb + Irony only. — Jed asked to pull Vee to stop burning
+  credits on a third voice he isn't using in this room. Vee's full prompt
+  is preserved in git history and can be restored if he wants her back.
+  Kaleb + Irony snapshot text and hard-lock hashes are UNCHANGED. — Jed +
+  Lovable agent.
 
 ---
 
