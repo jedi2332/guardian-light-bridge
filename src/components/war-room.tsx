@@ -855,7 +855,7 @@ export function WarRoom() {
               multiple
               accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
-              maxFileSize={500 * 1024 * 1024}
+              maxFileSize={4 * 1024 * 1024 * 1024}
             >
               <ComposerAttachments />
               <PromptInputTextarea
@@ -951,7 +951,7 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
 
 function uploadErrorMessage(err: { code: string; message: string }) {
   if (err.code === "max_file_size") {
-    return "That clip is too large for this room. Try one under 500 MB.";
+    return "That clip is too large for this room. Try one under 4 GB.";
   }
   if (err.code === "max_files") {
     return "The room can hold 10 attachments at once. Remove one and try again.";
