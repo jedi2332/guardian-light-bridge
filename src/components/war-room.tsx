@@ -573,14 +573,34 @@ export function WarRoom() {
   }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const statusRef = useRef(status);
+  useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const preserveDraft = () => saveDraftNow(textareaRef.current?.value ?? "");
     window.addEventListener("pagehide", preserveDraft);
     window.addEventListener("beforeunload", preserveDraft);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") preserveDraft();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    // Refresh/close guard — only prompt when there's unsent state so we don't
+    // nag on clean navigations. Prevents accidental reload loops from wiping
+    // an in-progress message.
+    const onBeforeUnloadConfirm = (e: BeforeUnloadEvent) => {
+      const draft = textareaRef.current?.value ?? "";
+      const streaming = statusRef.current === "streaming" || statusRef.current === "submitted";
+      if (draft.trim().length > 0 || streaming) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnloadConfirm);
     return () => {
       window.removeEventListener("pagehide", preserveDraft);
       window.removeEventListener("beforeunload", preserveDraft);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("beforeunload", onBeforeUnloadConfirm);
     };
   }, []);
   useEffect(() => {
