@@ -853,6 +853,7 @@ export function WarRoom() {
               onSubmit={handleSubmit}
               onError={(err) => setUploadError(uploadErrorMessage(err))}
               multiple
+              inputId="war-room-file-upload"
               accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
               maxFileSize={4 * 1024 * 1024 * 1024}
@@ -965,17 +966,18 @@ function uploadErrorMessage(err: { code: string; message: string }) {
 function AttachButton() {
   const attachments = usePromptInputAttachments();
   return (
-    <PromptInputButton
-      type="button"
-      tooltip="Attach files (schema, images, PDFs)"
-      aria-label="Attach files"
-      onClick={(e) => {
-        e.preventDefault();
-        attachments.openFileDialog();
-      }}
-    >
-      <Paperclip className="size-4" />
-    </PromptInputButton>
+    <label htmlFor="war-room-file-upload" aria-label="Attach files" title="Attach files">
+      <PromptInputButton
+        asChild
+        type="button"
+        tooltip="Attach files"
+        onClick={() => attachments.openFileDialog()}
+      >
+        <span>
+          <Paperclip className="size-4" />
+        </span>
+      </PromptInputButton>
+    </label>
   );
 }
 
