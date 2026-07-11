@@ -70,6 +70,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -503,6 +504,7 @@ export type PromptInputProps = Omit<
   globalDrop?: boolean;
   // Render a hidden input with given name and keep it in sync for native form posts. Default false.
   syncHiddenInput?: boolean;
+  inputId?: string;
   // Minimal constraints
   maxFiles?: number;
   // bytes
@@ -523,6 +525,7 @@ export const PromptInput = ({
   multiple,
   globalDrop,
   syncHiddenInput,
+  inputId,
   maxFiles,
   maxFileSize,
   onError,
@@ -537,6 +540,8 @@ export const PromptInput = ({
   // Refs
   const inputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const generatedInputId = useId();
+  const resolvedInputId = inputId ?? generatedInputId;
 
   // ----- Local attachments (only used when no provider)
   const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
@@ -919,6 +924,7 @@ export const PromptInput = ({
         accept={accept}
         aria-label="Upload files"
         className="sr-only"
+        id={resolvedInputId}
         multiple={multiple}
         onChange={handleChange}
         ref={inputRef}
