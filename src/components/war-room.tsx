@@ -1071,7 +1071,7 @@ function AssistantBody({ message }: { message: UIMessage }) {
     .join("");
   return (
     <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
-      <Streamdown components={{ strong: ColoredStrong }}>{text}</Streamdown>
+      <Streamdown components={{ strong: ColoredStrong as never }}>{text}</Streamdown>
     </div>
   );
 }
