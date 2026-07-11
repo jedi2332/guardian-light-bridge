@@ -573,6 +573,8 @@ export function WarRoom() {
   }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const statusRef = useRef(status);
+  useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const preserveDraft = () => saveDraftNow(textareaRef.current?.value ?? "");
