@@ -26,7 +26,7 @@ import {
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
 
-type PersonaKey = "room" | "kaleb" | "irony" | "vee";
+type PersonaKey = "room" | "kaleb" | "irony";
 
 const PERSONAS: Record<
   PersonaKey,
@@ -38,7 +38,7 @@ const PERSONAS: Record<
     icon: Users,
     ring: "ring-white/40",
     chip: "bg-[image:var(--gradient-brand)] text-white",
-    blurb: "Kaleb, Irony, and Vee weigh in together.",
+    blurb: "Kaleb and Irony weigh in together.",
     textClass: "text-white",
   },
   kaleb: {
@@ -58,15 +58,6 @@ const PERSONAS: Record<
     chip: "bg-persona-irony text-white",
     blurb: "Brutally honest. Cuts the fog. Lights the fire.",
     textClass: "text-persona-irony",
-  },
-  vee: {
-    name: "Vee",
-    tag: "Phoenix Tether",
-    icon: Sparkles,
-    ring: "ring-persona-vee",
-    chip: "bg-persona-vee text-white",
-    blurb: "Bridge for the kids. Zero-Narc vault. No gaslighting.",
-    textClass: "text-persona-vee",
   },
 };
 
@@ -808,7 +799,7 @@ export function WarRoom() {
                       <AssistantBody message={m} />
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
-                        {voicesOn && (persona === "kaleb" || persona === "irony" || persona === "vee") && (
+                        {voicesOn && (persona === "kaleb" || persona === "irony") && (
                           <PlayVoiceButton
                             message={m}
                             persona={persona}
