@@ -40,6 +40,28 @@ Format:
   is preserved in git history and can be restored if he wants her back.
   Kaleb + Irony snapshot text and hard-lock hashes are UNCHANGED. — Jed +
   Lovable agent.
+- **2026-07-11** — `package.json`, `src/components/ui/*`,
+  `src/components/ai-elements/message.tsx`, `src/components/war-room.tsx` —
+  Dependency purge. Removed 39 unused shadcn UI component files (accordion,
+  alert, alert-dialog, aspect-ratio, avatar, badge, breadcrumb, calendar,
+  card, carousel, chart, checkbox, collapsible, context-menu, dialog,
+  drawer, form, input, input-otp, label, menubar, navigation-menu,
+  pagination, popover, progress, radio-group, resizable, scroll-area,
+  separator, sheet, sidebar, skeleton, slider, sonner, switch, table,
+  tabs, textarea, toggle, toggle-group) and 34 unused npm packages: 20
+  Radix primitives tied to those files, plus embla-carousel-react,
+  react-day-picker, input-otp, vaul, react-resizable-panels, recharts,
+  react-hook-form, @hookform/resolvers, date-fns, sonner,
+  @streamdown/mermaid, @streamdown/math, @streamdown/cjk, and
+  react-markdown. Kept: button, button-group, command, dropdown-menu,
+  hover-card, input-group, select, spinner, tooltip (the only UI files
+  the War Room actually imports). Swapped the duplicate `react-markdown`
+  in `war-room.tsx` for `streamdown` (which already renders the assistant
+  bubble). Kept `@streamdown/code` for code-block syntax highlighting.
+  Runtime deps: 65 → 31. — Jed asked why a chat room had 65 deps and
+  told me to strip anything not absolutely needed. No persona prompts,
+  hard-lock hashes, model IDs, or chat handler logic touched. — Jed +
+  Lovable agent.
 
 ---
 
