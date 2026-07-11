@@ -98,6 +98,17 @@ const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
   }
 };
 
+const isSessionOnlyMedia = (item: { mediaType?: string; url?: string }) => {
+  const mediaType = (item.mediaType ?? "").toLowerCase();
+  return item.url?.startsWith("blob:") && (mediaType.startsWith("video/") || mediaType.startsWith("audio/"));
+};
+
+const revokeIfSafe = (item: { mediaType?: string; url?: string }, force = false) => {
+  if (!item.url?.startsWith("blob:")) return;
+  if (!force && isSessionOnlyMedia(item)) return;
+  URL.revokeObjectURL(item.url);
+};
+
 const captureScreenshot = async (): Promise<File | null> => {
   if (
     typeof navigator === "undefined" ||
@@ -283,9 +294,7 @@ export const PromptInputProvider = ({
   const remove = useCallback((id: string) => {
     setAttachmentFiles((prev) => {
       const found = prev.find((f) => f.id === id);
-      if (found?.url) {
-        URL.revokeObjectURL(found.url);
-      }
+      if (found) revokeIfSafe(found, true);
       return prev.filter((f) => f.id !== id);
     });
   }, []);
@@ -293,9 +302,7 @@ export const PromptInputProvider = ({
   const clear = useCallback(() => {
     setAttachmentFiles((prev) => {
       for (const f of prev) {
-        if (f.url) {
-          URL.revokeObjectURL(f.url);
-        }
+        revokeIfSafe(f);
       }
       return [];
     });
@@ -312,9 +319,7 @@ export const PromptInputProvider = ({
   useEffect(
     () => () => {
       for (const f of attachmentsRef.current) {
-        if (f.url) {
-          URL.revokeObjectURL(f.url);
-        }
+        revokeIfSafe(f);
       }
     },
     []
@@ -638,9 +643,7 @@ export const PromptInput = ({
     (id: string) =>
       setItems((prev) => {
         const found = prev.find((file) => file.id === id);
-        if (found?.url) {
-          URL.revokeObjectURL(found.url);
-        }
+        if (found) revokeIfSafe(found, true);
         return prev.filter((file) => file.id !== id);
       }),
     []
@@ -696,9 +699,7 @@ export const PromptInput = ({
         ? controller?.attachments.clear()
         : setItems((prev) => {
             for (const file of prev) {
-              if (file.url) {
-                URL.revokeObjectURL(file.url);
-              }
+              revokeIfSafe(file);
             }
             return [];
           }),
@@ -799,9 +800,7 @@ export const PromptInput = ({
     () => () => {
       if (!usingProvider) {
         for (const f of filesRef.current) {
-          if (f.url) {
-            URL.revokeObjectURL(f.url);
-          }
+          revokeIfSafe(f);
         }
       }
     },
@@ -871,6 +870,9 @@ export const PromptInput = ({
         // Convert blob URLs to data URLs asynchronously
         const convertedFiles: FileUIPart[] = await Promise.all(
           files.map(async ({ id: _id, ...item }) => {
+            if (isSessionOnlyMedia(item)) {
+              return item;
+            }
             if (item.url?.startsWith("blob:")) {
               const dataUrl = await convertBlobUrlToDataUrl(item.url);
               // If conversion failed, keep the original blob URL
