@@ -68,6 +68,15 @@ Format:
   we now stay idle and wait for a user click instead of speaking with the
   robotic browser voice. — Jed: "her voice is falling back to that browser
   one." Autoplay policy, not an EL failure. — Jed + Lovable agent.
+- **2026-07-13** — `war-room.tsx` — Removed the browser speech fallback from
+  Irony/Kaleb/Room playback entirely. If ElevenLabs is unavailable, the server
+  can still return the Lovable AI backup voice, but the client will no longer
+  call `speechSynthesis` after audio decode/playback errors. Added binary audio
+  sniffing so streamed MP3 responses with missing/misreported content-type are
+  still treated as playable voice clips instead of falling through to the
+  robotic browser voice. — Jed asked for "whichever one's easiest on Irony" as
+  long as it is not the browser voice. No persona prompt, model, or hard-lock
+  changed. — Jed + Lovable agent.
 
 ---
 
