@@ -1428,6 +1428,12 @@ function PlayRoomButton({
         return;
       }
       console.error("[PlayRoom]", err);
+      if (isAutoplayBlockedError(err)) {
+        // Autoplay blocked — clips are cached. Wait for a user click.
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
       const remaining = blocks
         .map((block) => `${block.persona}: ${block.text}`)
         .join(". ");
