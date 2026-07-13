@@ -247,6 +247,10 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
+function isAutoplayBlockedError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "NotAllowedError";
+}
+
 async function getVoiceClip(
   persona: "kaleb" | "irony" | "vee",
   text: string,
@@ -1232,6 +1236,12 @@ function PlayVoiceButton({
         return;
       }
       console.error("[PlayVoice]", err);
+      if (isAutoplayBlockedError(err)) {
+        // Browser blocked autoplay — the ElevenLabs clip is cached and ready.
+        // Do NOT fall back to browser TTS; wait for the user to click.
+        setState("idle");
+        return;
+      }
       if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
         setProvider("browser-emergency");
         setState("fallback");
@@ -1418,6 +1428,12 @@ function PlayRoomButton({
         return;
       }
       console.error("[PlayRoom]", err);
+      if (isAutoplayBlockedError(err)) {
+        // Autoplay blocked — clips are cached. Wait for a user click.
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
       const remaining = blocks
         .map((block) => `${block.persona}: ${block.text}`)
         .join(". ");
