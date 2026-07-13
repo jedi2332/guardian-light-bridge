@@ -1156,21 +1156,6 @@ async function copyTextSafe(text: string): Promise<boolean> {
   }
 }
 
-function speakWithBrowser(text: string, onDone?: () => void): boolean {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
-  const clean = text.replace(/\[SFX:[^\]]*\]/gi, "").replace(/[*_`>#]/g, " ").replace(/\s+/g, " ").trim();
-  if (!clean) return false;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(clean.slice(0, 1800));
-  utterance.lang = "en-US";
-  utterance.rate = 0.98;
-  utterance.pitch = 1;
-  utterance.onend = () => onDone?.();
-  utterance.onerror = () => onDone?.();
-  window.speechSynthesis.speak(utterance);
-  return true;
-}
-
 function PlayVoiceButton({
   message,
   persona,
