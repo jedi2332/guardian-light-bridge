@@ -62,6 +62,12 @@ Format:
   told me to strip anything not absolutely needed. No persona prompts,
   hard-lock hashes, model IDs, or chat handler logic touched. — Jed +
   Lovable agent.
+- **2026-07-13** — `war-room.tsx` — Stopped the browser-TTS fallback from
+  hijacking Vee (and Kaleb/Irony) when the browser blocks autoplay
+  (`NotAllowedError`). The ElevenLabs clip is already fetched and cached;
+  we now stay idle and wait for a user click instead of speaking with the
+  robotic browser voice. — Jed: "her voice is falling back to that browser
+  one." Autoplay policy, not an EL failure. — Jed + Lovable agent.
 
 ---
 
