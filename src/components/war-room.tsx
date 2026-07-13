@@ -273,8 +273,9 @@ async function getVoiceClip(
     .then(async (res) => {
       if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
       const blob = await res.blob();
-      if (!blob.type.includes("audio") && blob.size === 0) throw new Error("No voice audio returned");
-      const clip = { blob, provider: res.headers.get("X-Voice-Provider") };
+      if (!(await isPlayableVoiceBlob(blob))) throw new Error("No playable voice audio returned");
+      const audioBlob = blob.type.includes("audio") ? blob : new Blob([blob], { type: "audio/mpeg" });
+      const clip = { blob: audioBlob, provider: res.headers.get("X-Voice-Provider") };
       await writeCachedVoiceClip(key, clip);
       return clip;
     })
@@ -284,6 +285,20 @@ async function getVoiceClip(
 
   voiceClipRequests.set(key, request);
   return request;
+}
+
+async function isPlayableVoiceBlob(blob: Blob): Promise<boolean> {
+  if (blob.size === 0) return false;
+  if (blob.type.includes("audio")) return true;
+  const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+  const ascii = String.fromCharCode(...header);
+  return (
+    ascii.startsWith("ID3") ||
+    ascii.startsWith("RIFF") ||
+    ascii.startsWith("OggS") ||
+    ascii.startsWith("fLaC") ||
+    (header[0] === 0xff && (header[1] & 0xe0) === 0xe0)
+  );
 }
 
 function stopAllVoicePlayback() {
@@ -1224,8 +1239,8 @@ function PlayVoiceButton({
       audio.onerror = () => {
         URL.revokeObjectURL(url);
         objectUrlRef.current = null;
-        speakWithBrowser(text, () => setState("idle"));
-        setState("fallback");
+        audioRef.current = null;
+        setState("error");
       };
       setState(voiceProvider === "elevenlabs" ? "playing" : "fallback");
       await audio.play();
@@ -1242,12 +1257,7 @@ function PlayVoiceButton({
         setState("idle");
         return;
       }
-      if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
-        setProvider("browser-emergency");
-        setState("fallback");
-      } else {
-        setState("error");
-      }
+      setState("error");
     }
   };
 
@@ -1275,7 +1285,7 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "fallback" ? "Fallback voice" :
+    state === "fallback" ? "Backup AI voice" :
     state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : persona === "irony" ? "Irony" : "Vee"}`;
 
   return (
@@ -1291,7 +1301,7 @@ function PlayVoiceButton({
           : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
       )}
       aria-label={label}
-      title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Fallback voice active — reconnect ElevenLabs for locked voice" : label}
+      title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Backup AI voice active — not browser speech" : label}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
@@ -1434,19 +1444,8 @@ function PlayRoomButton({
         setState("idle");
         return;
       }
-      const remaining = blocks
-        .map((block) => `${block.persona}: ${block.text}`)
-        .join(". ");
-      if (speakWithBrowser(remaining, () => {
-        setCurrent(null);
-        setState("idle");
-      })) {
-        setCurrent(null);
-        setState("fallback");
-      } else {
-        setCurrent(null);
-        setState("error");
-      }
+      setCurrent(null);
+      setState("error");
     }
   };
 
@@ -1474,7 +1473,7 @@ function PlayRoomButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
-    state === "fallback" ? "Fallback voice" :
+    state === "fallback" ? "Backup AI voice" :
     state === "error" ? "Retry Room" :
     "▶ Play the Room";
 
