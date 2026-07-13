@@ -247,6 +247,10 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
+function isAutoplayBlockedError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "NotAllowedError";
+}
+
 async function getVoiceClip(
   persona: "kaleb" | "irony" | "vee",
   text: string,
