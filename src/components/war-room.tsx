@@ -1236,6 +1236,12 @@ function PlayVoiceButton({
         return;
       }
       console.error("[PlayVoice]", err);
+      if (isAutoplayBlockedError(err)) {
+        // Browser blocked autoplay — the ElevenLabs clip is cached and ready.
+        // Do NOT fall back to browser TTS; wait for the user to click.
+        setState("idle");
+        return;
+      }
       if (forceStart && speakWithBrowser(text, () => setState("idle"))) {
         setProvider("browser-emergency");
         setState("fallback");
