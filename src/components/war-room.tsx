@@ -64,6 +64,7 @@ const PERSONAS: Record<
 const STORAGE_KEY = "war-room:messages:v1";
 const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
+const MESSAGE_PERSONAS_KEY = "war-room:message-personas:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
 const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
 const VOICES_PREF_VERSION = "2";
