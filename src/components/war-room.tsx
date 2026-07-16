@@ -535,6 +535,31 @@ export function WarRoom() {
     transport,
   });
 
+  // Tag each assistant message with the persona active when it arrived, so the
+  // voice/download buttons stay visible (and use the right voice) even after
+  // Jed switches pillars.
+  useEffect(() => {
+    setMessagePersonas((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of messages) {
+        if (m.role === "assistant" && !next[m.id]) {
+          next[m.id] = personaRef.current;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(MESSAGE_PERSONAS_KEY, JSON.stringify(next));
+        } catch {
+          /* storage full — non-fatal */
+        }
+      }
+      return next;
+    });
+  }, [messages]);
+
   useEffect(() => {
     let cancelled = false;
     const backup = initialRef.current ?? [];
