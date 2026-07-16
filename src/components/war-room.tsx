@@ -1281,12 +1281,12 @@ function PlayVoiceButton({
       type="button"
       onClick={() => void play(true)}
       className={cn(
-        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
         persona === "kaleb"
-          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
           : persona === "irony"
-          ? "border-persona-irony/60 text-persona-irony hover:border-persona-irony"
-          : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
+          ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
+          : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
       )}
       aria-label={label}
       title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Backup AI voice active — not browser speech" : label}
@@ -1340,12 +1340,12 @@ function DownloadVoiceButton({
       type="button"
       onClick={() => void download()}
       className={cn(
-        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
         persona === "kaleb"
-          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
           : persona === "irony"
-          ? "border-persona-irony/60 text-persona-irony hover:border-persona-irony"
-          : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
+          ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
+          : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
       )}
       aria-label={`Download ${persona} voice clip`}
       title="Download voice clip as MP3"
