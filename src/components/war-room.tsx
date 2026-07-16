@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, Copy, Download, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -819,12 +819,15 @@ export function WarRoom() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
                         {voicesOn && (persona === "kaleb" || persona === "irony") && (
-                          <PlayVoiceButton
-                            message={m}
-                            persona={persona}
-                            autoPlay={autoVoiceMessageId === m.id}
-                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                          />
+                          <>
+                            <PlayVoiceButton
+                              message={m}
+                              persona={persona}
+                              autoPlay={autoVoiceMessageId === m.id}
+                              onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                            />
+                            <DownloadVoiceButton message={m} persona={persona} />
+                          </>
                         )}
                         {voicesOn && persona === "room" && (
                           <PlayRoomButton
@@ -1289,6 +1292,65 @@ function PlayVoiceButton({
       title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Backup AI voice active — not browser speech" : label}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+      {label}
+    </button>
+  );
+}
+
+function DownloadVoiceButton({
+  message,
+  persona,
+}: {
+  message: UIMessage;
+  persona: "kaleb" | "irony" | "vee";
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+
+  const download = async () => {
+    if (state === "loading") return;
+    setState("loading");
+    try {
+      const { blob } = await getVoiceClip(persona, text);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      a.href = url;
+      a.download = `${persona}-${stamp}.mp3`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setState("done");
+      setTimeout(() => setState("idle"), 1500);
+    } catch (err) {
+      console.error("[DownloadVoice]", err);
+      setState("error");
+      setTimeout(() => setState("idle"), 2000);
+    }
+  };
+
+  const label = state === "loading" ? "…" : state === "done" ? "Saved" : state === "error" ? "Retry" : "MP3";
+  return (
+    <button
+      type="button"
+      onClick={() => void download()}
+      className={cn(
+        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        persona === "kaleb"
+          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          : persona === "irony"
+          ? "border-persona-irony/60 text-persona-irony hover:border-persona-irony"
+          : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
+      )}
+      aria-label={`Download ${persona} voice clip`}
+      title="Download voice clip as MP3"
+    >
+      <Download className="h-3 w-3" />
       {label}
     </button>
   );
