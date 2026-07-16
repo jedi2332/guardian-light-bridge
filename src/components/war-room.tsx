@@ -492,6 +492,15 @@ export function WarRoom() {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
+  const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const raw = window.localStorage.getItem(MESSAGE_PERSONAS_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, PersonaKey>) : {};
+    } catch {
+      return {};
+    }
+  });
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(VOICES_PREF_VERSION_KEY, VOICES_PREF_VERSION);
@@ -507,6 +516,31 @@ export function WarRoom() {
     personaRef.current = persona;
     if (typeof window !== "undefined") window.localStorage.setItem(PERSONA_KEY, persona);
   }, [persona]);
+
+  // Tag each assistant message with the persona that was active when it arrived,
+  // so the voice/download buttons keep showing up (and speak with the right voice)
+  // even after Jed switches pillars.
+  useEffect(() => {
+    setMessagePersonas((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const m of messages) {
+        if (m.role === "assistant" && !next[m.id]) {
+          next[m.id] = personaRef.current;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(MESSAGE_PERSONAS_KEY, JSON.stringify(next));
+        } catch {
+          /* storage full — non-fatal */
+        }
+      }
+      return next;
+    });
+  }, [messages]);
 
   const transport = useMemo(
     () =>
