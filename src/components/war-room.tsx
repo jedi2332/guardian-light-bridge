@@ -1301,6 +1301,68 @@ function PlayVoiceButton({
 // can hand each block to the right voice and play them back-to-back.
 function parseRoomBlocks(
   text: string,
+): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }>;
+function DownloadVoiceButton({
+  message,
+  persona,
+}: {
+  message: UIMessage;
+  persona: "kaleb" | "irony" | "vee";
+}) {
+  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("")
+    .trim();
+  if (!text) return null;
+
+  const download = async () => {
+    if (state === "loading") return;
+    setState("loading");
+    try {
+      const { blob } = await getVoiceClip(persona, text);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      a.href = url;
+      a.download = `${persona}-${stamp}.mp3`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setState("done");
+      setTimeout(() => setState("idle"), 1500);
+    } catch (err) {
+      console.error("[DownloadVoice]", err);
+      setState("error");
+      setTimeout(() => setState("idle"), 2000);
+    }
+  };
+
+  const label = state === "loading" ? "…" : state === "done" ? "Saved" : state === "error" ? "Retry" : "MP3";
+  return (
+    <button
+      type="button"
+      onClick={() => void download()}
+      className={cn(
+        "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] opacity-80 transition-colors hover:opacity-100",
+        persona === "kaleb"
+          ? "border-persona-kaleb/60 text-persona-kaleb hover:border-persona-kaleb"
+          : persona === "irony"
+          ? "border-persona-irony/60 text-persona-irony hover:border-persona-irony"
+          : "border-persona-vee/60 text-persona-vee hover:border-persona-vee",
+      )}
+      aria-label={`Download ${persona} voice clip`}
+      title="Download voice clip as MP3"
+    >
+      <Download className="h-3 w-3" />
+      {label}
+    </button>
+  );
+}
+
+function parseRoomBlocksImpl(
+  text: string,
 ): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> {
   const clean = text.replace(/\r/g, "");
   // Match "**Kaleb:** ..." or "Kaleb: ..." up to the next pillar header or EOF.
