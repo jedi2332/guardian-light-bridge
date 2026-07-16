@@ -854,24 +854,29 @@ export function WarRoom() {
                       <AssistantBody message={m} />
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
-                        {voicesOn && (persona === "kaleb" || persona === "irony") && (
-                          <>
-                            <PlayVoiceButton
+                        {voicesOn && (() => {
+                          const msgPersona = messagePersonas[m.id] ?? persona;
+                          if (msgPersona === "kaleb" || msgPersona === "irony") {
+                            return (
+                              <>
+                                <PlayVoiceButton
+                                  message={m}
+                                  persona={msgPersona}
+                                  autoPlay={autoVoiceMessageId === m.id}
+                                  onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                                />
+                                <DownloadVoiceButton message={m} persona={msgPersona} />
+                              </>
+                            );
+                          }
+                          return (
+                            <PlayRoomButton
                               message={m}
-                              persona={persona}
                               autoPlay={autoVoiceMessageId === m.id}
                               onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
                             />
-                            <DownloadVoiceButton message={m} persona={persona} />
-                          </>
-                        )}
-                        {voicesOn && persona === "room" && (
-                          <PlayRoomButton
-                            message={m}
-                            autoPlay={autoVoiceMessageId === m.id}
-                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                          />
-                        )}
+                          );
+                        })()}
                       </div>
                     </>
                   )}
