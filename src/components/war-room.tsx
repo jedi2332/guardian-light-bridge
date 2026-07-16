@@ -1297,11 +1297,6 @@ function PlayVoiceButton({
   );
 }
 
-// Parse an assistant "Room" reply into ordered (persona, text) blocks so we
-// can hand each block to the right voice and play them back-to-back.
-function parseRoomBlocks(
-  text: string,
-): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }>;
 function DownloadVoiceButton({
   message,
   persona,
@@ -1361,7 +1356,9 @@ function DownloadVoiceButton({
   );
 }
 
-function parseRoomBlocksImpl(
+// Parse an assistant "Room" reply into ordered (persona, text) blocks so we
+// can hand each block to the right voice and play them back-to-back.
+function parseRoomBlocks(
   text: string,
 ): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> {
   const clean = text.replace(/\r/g, "");
