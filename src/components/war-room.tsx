@@ -819,12 +819,15 @@ export function WarRoom() {
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
                         {voicesOn && (persona === "kaleb" || persona === "irony") && (
-                          <PlayVoiceButton
-                            message={m}
-                            persona={persona}
-                            autoPlay={autoVoiceMessageId === m.id}
-                            onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                          />
+                          <>
+                            <PlayVoiceButton
+                              message={m}
+                              persona={persona}
+                              autoPlay={autoVoiceMessageId === m.id}
+                              onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                            />
+                            <DownloadVoiceButton message={m} persona={persona} />
+                          </>
                         )}
                         {voicesOn && persona === "room" && (
                           <PlayRoomButton
