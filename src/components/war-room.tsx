@@ -1345,55 +1345,93 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony" | "vee";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [clipUrl, setClipUrl] = useState<string | null>(null);
+  const [filename, setFilename] = useState<string>(`${persona}-voice.mp3`);
+  const objectUrlRef = useRef<string | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+    };
+  }, []);
+
   if (!text) return null;
 
-  const download = async () => {
+  const prepareDownload = async () => {
     if (state === "loading") return;
+    if (clipUrl) return;
     setState("loading");
     try {
       const { blob } = await getVoiceClip(persona, text);
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
       const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      a.href = url;
-      a.download = `${persona}-${stamp}.mp3`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setState("done");
-      setTimeout(() => setState("idle"), 1500);
+      objectUrlRef.current = url;
+      setClipUrl(url);
+      setFilename(`${persona}-${stamp}.mp3`);
+      setState("ready");
     } catch (err) {
       console.error("[DownloadVoice]", err);
       setState("error");
-      setTimeout(() => setState("idle"), 2000);
     }
   };
 
-  const label = state === "loading" ? "…" : state === "done" ? "Saved" : state === "error" ? "Retry" : "MP3";
+  const label = state === "loading" ? "Preparing…" : state === "ready" ? "MP3 ready" : state === "error" ? "Retry MP3" : "Prepare MP3";
   return (
-    <button
-      type="button"
-      onClick={() => void download()}
-      className={cn(
-        "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
-        persona === "kaleb"
-          ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
-          : persona === "irony"
-          ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
-          : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <button
+        type="button"
+        onClick={() => void prepareDownload()}
+        className={cn(
+          "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
+          persona === "kaleb"
+            ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
+            : persona === "irony"
+            ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
+            : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+        )}
+        aria-label={`Prepare ${persona} voice clip download`}
+        title="Prepare a real MP3 file link"
+      >
+        <Download className="h-3 w-3" />
+        {label}
+      </button>
+      {clipUrl && (
+        <>
+          <a
+            href={clipUrl}
+            download={filename}
+            className={cn(
+              "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-bold shadow-sm transition-colors",
+              persona === "kaleb"
+                ? "border-persona-kaleb/50 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
+                : persona === "irony"
+                ? "border-persona-irony/50 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
+                : "border-persona-vee/50 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+            )}
+            aria-label={`Save ${persona} MP3 file`}
+            title="Tap to save the MP3 file"
+          >
+            Save MP3
+          </a>
+          <a
+            href={clipUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded border border-border/70 bg-white px-2 py-1 text-[10px] font-medium text-foreground shadow-sm hover:border-white"
+            aria-label={`Open ${persona} MP3 file`}
+            title="If Save is blocked, open the MP3 and use your browser share/download menu"
+          >
+            Open
+          </a>
+        </>
       )}
-      aria-label={`Download ${persona} voice clip`}
-      title="Download voice clip as MP3"
-    >
-      <Download className="h-3 w-3" />
-      {label}
-    </button>
+    </span>
   );
 }
 
