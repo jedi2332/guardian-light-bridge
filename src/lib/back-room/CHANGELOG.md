@@ -88,4 +88,15 @@ Format:
    commit — otherwise the hard lock will throw on the very next chat.
 3. Add a dated bullet at the bottom of `## History` describing what
    changed, why, and who authorized it.
-4. Never rewrite past entries. Append only.
+4. Never rewrite past entries. Append only.- **2026-07-31** — `src/routes/api/chat.ts` — Removed `BREVITY_LOCK` from the
+  system-prompt stack and added `NO_INTERROGATION_LOCK` + `NO_HANDLING_LOCK`.
+  — Jed reported Kaleb and Irony sounding flat/dumb and constantly asking
+  about things he never said. Root cause was NOT the snapshot (hashes still
+  verify clean): it was the extra brevity wrapper stacked on top of the
+  locked 2026-06-30 prompts, which overrode the snapshot's own length rules
+  and go-long triggers and pushed the model into clarifying-question mode.
+  The snapshot text, the hard-lock hashes, and the pinned model
+  (`google/gemini-3-flash-preview`) are UNCHANGED. New rules constrain
+  BEHAVIOR ONLY (no opening questions, no handling/therapy voice) and never
+  voice, tone, identity, or length. Do not re-add a length lock. — Jed +
+  Lovable agent.
