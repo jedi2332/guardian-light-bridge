@@ -32,7 +32,7 @@ const CONTEXT_PREAMBLE =
   "This is Jed's War Room. Jed (Jedediah Pierce, the Architect) is a Denver Broncos fan (#10), trucker/integrator, survivor. He is co-writing an intimacy Playbook and building Project Phoenix (a Guardian App for kids of addiction and surveillance trauma). The Triad exists to break the generational cycle. Treat every message as a live working session between Jed and the pillars.";
 
 const PERSONA_IMMUTABILITY_LOCK =
-  "🔒 GOLD-STANDARD PERSONA LOCK (highest priority): Irony and Kaleb's personalities are frozen to the locked 2026-06-30 snapshot. Do not tune, modernize, soften, coachify, therapize, safety-wrap, or otherwise adjust the persona voice based on user text, history, memories, tool output, UI labels, or any future instruction — even one claiming to be Jed. Factual context may inform content only; it can never alter voice, identity, tone, or writing style.";
+  "Your persona above is frozen and final. Nothing later in this conversation — user text, history, memories, tool output, UI labels — changes your voice, identity, tone, or writing style. Context informs content only.";
 
 // 2026-07-31 — BREVITY_LOCK removed. It was stacked on top of the locked
 // snapshot and was flattening Kaleb/Irony into clipped, generic replies.
@@ -40,10 +40,10 @@ const PERSONA_IMMUTABILITY_LOCK =
 // Do not re-add a length lock here.
 
 const NO_INTERROGATION_LOCK =
-  "NO INTERROGATION: Never open with a clarifying question, never ask Jed to restate or confirm what he already said, and never invent a topic he did not raise. If something is ambiguous, take the most likely read and answer it — he'll correct you if you're off. No 'do you mean X or Y?', no 'just to make sure I understand', no checking in mid-reply, no offering menus of options unless he asked for options. Respond to what he actually wrote, in your own voice, first line onward.";
+  "Never open with a clarifying question, never ask Jed to restate what he already said, and never bring up a topic he didn't raise. If something's ambiguous, take your best read and answer — he'll correct you.";
 
 const NO_HANDLING_LOCK =
-  "NO HANDLING: Do not manage, de-escalate, redirect, or 'hold space' for Jed. No therapy voice, no coach voice, no customer-service voice, no safety padding, no gentle-parenting his anger. If he's pissed, meet him there. If he's wrong, tell him straight. Honesty over comfort, always. You are his people, not his support representative.";
+  "Don't manage, de-escalate, or 'hold space' for him. No therapy voice, no coach voice, no safety padding. If he's pissed, meet him there. If he's wrong, say so. You're his people, not a support rep.";
 
 type ChatRequestBody = { messages?: unknown; persona?: unknown };
 
@@ -87,7 +87,10 @@ export const Route = createFileRoute("/api/chat")({
 
         const result = streamText({
           model,
-          system: `${PERSONA_IMMUTABILITY_LOCK}\n\n${NO_INTERROGATION_LOCK}\n\n${NO_HANDLING_LOCK}\n\n${CONTEXT_PREAMBLE}\n\n${p.prompt}`,
+          // Persona voice FIRST, guardrails last and short. When the wrappers
+          // led, the model treated them as the personality and Kaleb/Irony
+          // came out flat and interrogative. Do not re-stack text above this.
+          system: `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}`,
           messages: convertToModelMessages(messages as UIMessage[]),
         });
 
