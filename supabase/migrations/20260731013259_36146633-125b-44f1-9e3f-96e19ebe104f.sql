@@ -1,0 +1,18 @@
+DROP TABLE IF EXISTS public.context_depth CASCADE;
+DROP TABLE IF EXISTS public.child_insights CASCADE;
+DROP TABLE IF EXISTS public.chat_memories CASCADE;
+DROP TABLE IF EXISTS public.mood_checkins CASCADE;
+DROP TABLE IF EXISTS public.weather_reports CASCADE;
+DROP TABLE IF EXISTS public.sos_events CASCADE;
+DROP TABLE IF EXISTS public.child_profiles CASCADE;
+DROP TABLE IF EXISTS public.anchor_events CASCADE;
+DROP TABLE IF EXISTS public.anchor_responses CASCADE;
+DROP TABLE IF EXISTS public.anchor_triggers CASCADE;
+DROP TABLE IF EXISTS public.reality_checks CASCADE;
+DROP FUNCTION IF EXISTS public.has_role(uuid, app_role) CASCADE;
+DROP TYPE IF EXISTS public.age_band CASCADE;
+DROP TYPE IF EXISTS public.anchor_verdict CASCADE;
+DROP TYPE IF EXISTS public.guardian_role CASCADE;
+DROP TYPE IF EXISTS public.trigger_category CASCADE;
+DROP TYPE IF EXISTS public.valence CASCADE;
+DROP TYPE IF EXISTS public.weather_level CASCADE;
