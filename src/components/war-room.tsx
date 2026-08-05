@@ -1105,8 +1105,6 @@ function uploadErrorMessage(err: { code: string; message: string }) {
 }
 
 function AttachButton() {
-  return null as never;
-}
   const attachments = usePromptInputAttachments();
   return (
     // One trigger only. A <label htmlFor> around this button used to fire the
@@ -1125,6 +1123,50 @@ function AttachButton() {
     >
       <Paperclip className="size-4" />
     </PromptInputButton>
+  );
+}
+
+// Each web address (preview vs published vs the id-preview mirror) gets its own
+// browser storage bucket, so the room can look empty on one and full on another.
+// When this address is empty, point at the sibling addresses instead of leaving
+// a blank room that looks like lost data.
+function OtherAddressNotice({ empty }: { empty: boolean }) {
+  const [others, setOthers] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const host = window.location.hostname;
+    const match = host.match(
+      /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
+    );
+    if (!match) return;
+    const id = match[1];
+    const candidates = [
+      `https://${id}.lovableproject.com/`,
+      `https://id-preview--${id}.lovable.app/`,
+    ];
+    setOthers(candidates.filter((url) => !url.includes(host)));
+  }, []);
+
+  if (!empty || others.length === 0) return null;
+
+  return (
+    <div className="border-b border-border/60 bg-card/70 px-4 py-2 text-center text-xs text-white">
+      This address has its own empty copy of the room. Your conversation lives at:
+      <span className="ml-1 inline-flex flex-wrap justify-center gap-2">
+        {others.map((url) => (
+          <a
+            key={url}
+            href={url}
+            target="_top"
+            rel="noopener"
+            className="underline underline-offset-2 text-white"
+          >
+            {new URL(url).hostname}
+          </a>
+        ))}
+      </span>
+    </div>
   );
 }
 
