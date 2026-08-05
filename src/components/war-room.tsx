@@ -842,6 +842,32 @@ export function WarRoom() {
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
               aria-label="Clear conversation"
             >
+            <button
+              onClick={exportRoom}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Export room"
+              title="Save this whole conversation as a file you can load on the other address"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export
+            </button>
+            <label
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              title="Load a saved room file — it merges in, nothing gets wiped"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void importRoom(file);
+                }}
+              />
+            </label>
               <Trash2 className="h-3.5 w-3.5" />
               Clear
             </button>
