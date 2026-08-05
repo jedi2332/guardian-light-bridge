@@ -1106,18 +1106,22 @@ function uploadErrorMessage(err: { code: string; message: string }) {
 function AttachButton() {
   const attachments = usePromptInputAttachments();
   return (
-    <label htmlFor="war-room-file-upload" aria-label="Attach files" title="Attach files">
-      <PromptInputButton
-        asChild
-        type="button"
-        tooltip="Attach files"
-        onClick={() => attachments.openFileDialog()}
-      >
-        <span>
-          <Paperclip className="size-4" />
-        </span>
-      </PromptInputButton>
-    </label>
+    // One trigger only. A <label htmlFor> around this button used to fire the
+    // hidden input AND the onClick handler, opening the picker twice — mobile
+    // browsers cancel the second one and reload the page. Single click path now.
+    <PromptInputButton
+      type="button"
+      aria-label="Attach files"
+      title="Attach files"
+      tooltip="Attach files"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        attachments.openFileDialog();
+      }}
+    >
+      <Paperclip className="size-4" />
+    </PromptInputButton>
   );
 }
 
