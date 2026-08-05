@@ -17,7 +17,6 @@ import {
   PromptInputFooter,
   PromptInputTools,
   PromptInputButton,
-  usePromptInputAttachments,
   PromptInputSubmit,
   PromptInputProvider,
   usePromptInputController,
@@ -1038,7 +1037,7 @@ function DraftPersistence() {
 }
 
 function ComposerAttachments() {
-  const attachments = usePromptInputAttachments();
+  const { attachments } = usePromptInputController();
   if (attachments.files.length === 0) return null;
 
   return (
@@ -1113,7 +1112,7 @@ function AttachButton() {
       htmlFor="war-room-file-upload"
       aria-label="Attach files"
       title="Attach files"
-      className="inline-flex size-8 cursor-pointer touch-manipulation items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+      className="inline-flex size-10 cursor-pointer touch-manipulation items-center justify-center rounded-md bg-accent text-white transition-colors active:bg-accent/80"
     >
       <Paperclip className="size-4" />
     </label>
