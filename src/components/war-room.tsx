@@ -838,11 +838,6 @@ export function WarRoom() {
               {shared ? "Link copied" : "Share"}
             </button>
             <button
-              onClick={clearRoom}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
-              aria-label="Clear conversation"
-            >
-            <button
               onClick={exportRoom}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
               aria-label="Export room"
@@ -868,6 +863,11 @@ export function WarRoom() {
                 }}
               />
             </label>
+            <button
+              onClick={clearRoom}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Clear conversation"
+            >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
             </button>
