@@ -315,7 +315,7 @@ function stopAllVoicePlayback() {
 
 function formatChatForCopy(messages: UIMessage[]): string {
   const lines: string[] = [];
-  lines.push("# War Room Transcript");
+  lines.push("WAR ROOM TRANSCRIPT");
   lines.push(`Date: ${new Date().toLocaleString()}`);
   lines.push("");
 
@@ -328,12 +328,12 @@ function formatChatForCopy(messages: UIMessage[]): string {
     if (!text) continue;
 
     if (m.role === "user") {
-      lines.push(`**Jed:** ${text}`);
+      lines.push(`Jed: ${text}`);
     } else {
       const firstLine = text.split("\n")[0].trim();
       const nameMatch = firstLine.match(/^(Kaleb|Irony|Vee):/);
       const label = nameMatch ? nameMatch[1] : "Assistant";
-      lines.push(`**${label}:** ${text}`);
+      lines.push(`${label}: ${text}`);
     }
     lines.push("");
   }
@@ -686,7 +686,7 @@ export function WarRoom() {
   // the whole conversation (plus who spoke each line) between them.
   const exportRoom = () => {
     if (typeof window === "undefined") return;
-    const payload = JSON.stringify(
+    const backup = JSON.stringify(
       {
         version: 1,
         exportedAt: new Date().toISOString(),
@@ -696,11 +696,13 @@ export function WarRoom() {
       null,
       2
     );
-    const blob = new Blob([payload], { type: "application/json" });
+    const transcript = formatChatForCopy(messages);
+    const payload = `${transcript}\n\n--- MACHINE-READABLE MERGE BACKUP ---\n${backup}`;
+    const blob = new Blob([payload], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `war-room-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `war-room-${new Date().toISOString().slice(0, 10)}.txt`;
     a.rel = "noopener";
     document.body.appendChild(a);
     a.click();
@@ -713,7 +715,12 @@ export function WarRoom() {
 
   const importRoom = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as {
+      const fileText = await file.text();
+      const backupMarker = "--- MACHINE-READABLE MERGE BACKUP ---";
+      const jsonText = fileText.includes(backupMarker)
+        ? fileText.slice(fileText.indexOf(backupMarker) + backupMarker.length).trim()
+        : fileText;
+      const parsed = JSON.parse(jsonText) as {
         messages?: UIMessage[];
         messagePersonas?: Record<string, PersonaKey>;
       };
@@ -854,7 +861,7 @@ export function WarRoom() {
               Import
               <input
                 type="file"
-                accept="application/json,.json"
+                accept="application/json,text/plain,.json,.txt"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -1112,7 +1119,7 @@ function AttachButton() {
       htmlFor="war-room-file-upload"
       aria-label="Attach files"
       title="Attach files"
-      className="inline-flex size-10 cursor-pointer touch-manipulation items-center justify-center rounded-md bg-accent text-white transition-colors active:bg-accent/80"
+      className="relative z-10 inline-flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-md bg-accent text-white transition-colors active:bg-accent/80"
     >
       <Paperclip className="size-4" />
     </label>
