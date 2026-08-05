@@ -914,7 +914,7 @@ export function WarRoom() {
               onError={(err) => setUploadError(uploadErrorMessage(err))}
               multiple
               inputId="war-room-file-upload"
-              accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
+              accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,application/octet-stream,.bin,.dat,.log,.dump,.hex,.raw,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
               maxFileSize={4 * 1024 * 1024 * 1024}
             >
