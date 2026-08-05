@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, Copy, Download, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -682,6 +682,60 @@ export function WarRoom() {
     await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
+  // Each preview/published address is its own browser storage bucket, so the
+  // room can look "empty" on one URL and full on another. Export/Import moves
+  // the whole conversation (plus who spoke each line) between them.
+  const exportRoom = () => {
+    if (typeof window === "undefined") return;
+    const payload = JSON.stringify(
+      {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        messages: compactMessages(messages),
+        messagePersonas,
+      },
+      null,
+      2
+    );
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `war-room-${new Date().toISOString().slice(0, 10)}.json`;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Mobile/iframe can silently block the auto-download — leave the link open
+    // so it can always be saved by hand.
+    window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  };
+
+  const importRoom = async (file: File) => {
+    try {
+      const parsed = JSON.parse(await file.text()) as {
+        messages?: UIMessage[];
+        messagePersonas?: Record<string, PersonaKey>;
+      };
+      const incoming = Array.isArray(parsed.messages) ? parsed.messages : [];
+      if (incoming.length === 0) {
+        setUploadError("That file had no messages in it.");
+        return;
+      }
+      // Merge, never wipe: existing messages stay, only unseen ids are added.
+      const seen = new Set(messages.map((m) => m.id));
+      const merged = [...messages, ...incoming.filter((m) => !seen.has(m.id))];
+      setMessages(merged);
+      if (parsed.messagePersonas) {
+        setMessagePersonas((prev) => ({ ...parsed.messagePersonas, ...prev }));
+      }
+      setUploadError(null);
+    } catch {
+      setUploadError("Couldn't read that room file.");
+    }
+  };
+
   const clearRoom = async () => {
     if (typeof window === "undefined") return;
     const ok = window.confirm(
@@ -783,6 +837,32 @@ export function WarRoom() {
               )}
               {shared ? "Link copied" : "Share"}
             </button>
+            <button
+              onClick={exportRoom}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Export room"
+              title="Save this whole conversation as a file you can load on the other address"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export
+            </button>
+            <label
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              title="Load a saved room file — it merges in, nothing gets wiped"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void importRoom(file);
+                }}
+              />
+            </label>
             <button
               onClick={clearRoom}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
