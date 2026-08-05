@@ -17,6 +17,7 @@ import {
   PromptInputFooter,
   PromptInputTools,
   PromptInputButton,
+  usePromptInputAttachments,
   PromptInputSubmit,
   PromptInputProvider,
   usePromptInputController,
