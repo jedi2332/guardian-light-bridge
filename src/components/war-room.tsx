@@ -77,6 +77,12 @@ const INLINABLE_EXTENSIONS = new Set([
   ".json",
   ".md",
   ".txt",
+  ".bin",
+  ".dat",
+  ".log",
+  ".dump",
+  ".hex",
+  ".raw",
   ".ts",
   ".tsx",
   ".js",
@@ -908,7 +914,7 @@ export function WarRoom() {
               onError={(err) => setUploadError(uploadErrorMessage(err))}
               multiple
               inputId="war-room-file-upload"
-              accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
+              accept="image/*,video/*,audio/*,application/pdf,text/*,application/json,application/xml,application/octet-stream,.bin,.dat,.log,.dump,.hex,.raw,.sql,.json,.md,.ts,.tsx,.js,.jsx,.py,.csv,.yml,.yaml,.txt,.html,.css,.xml,.toml"
               maxFiles={10}
               maxFileSize={4 * 1024 * 1024 * 1024}
             >
@@ -1074,6 +1080,49 @@ function isHeavyMedia(file: FileUIPart) {
   return mediaType.startsWith("video/") || mediaType.startsWith("audio/");
 }
 
+const BINARY_EXTENSIONS = new Set([".bin", ".dat", ".dump", ".hex", ".raw"]);
+
+function isBinaryish(file: FileUIPart) {
+  const name = (file.filename ?? "").toLowerCase();
+  return [...BINARY_EXTENSIONS].some((ext) => name.endsWith(ext));
+}
+
+// Binary blobs can't go to the model as raw bytes. We decode what we can:
+// if it's really just text with a weird extension, pass it straight through;
+// otherwise pull the printable strings out plus a hex header preview.
+function renderBinary(bytes: Uint8Array) {
+  const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const printable = text.replace(/[^\x09\x0a\x0d\x20-\x7e]/g, "").length;
+  if (text.length > 0 && printable / text.length > 0.9) return text;
+
+  const head = Array.from(bytes.slice(0, 256))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join(" ")
+    .replace(/((?:\w\w ){16})/g, "$1\n");
+
+  const strings: string[] = [];
+  let current = "";
+  for (const b of bytes) {
+    if (b >= 0x20 && b <= 0x7e) {
+      current += String.fromCharCode(b);
+    } else {
+      if (current.length >= 4) strings.push(current);
+      current = "";
+    }
+  }
+  if (current.length >= 4) strings.push(current);
+
+  return [
+    `[binary file — ${bytes.length} bytes]`,
+    "",
+    "First 256 bytes (hex):",
+    head,
+    "",
+    `Readable strings found (${strings.length}):`,
+    strings.join("\n") || "(none)",
+  ].join("\n");
+}
+
 async function readFilePartAsText(file: FileUIPart) {
   if (!file.url?.startsWith("data:")) return null;
   const commaIndex = file.url.indexOf(",");
@@ -1085,7 +1134,9 @@ async function readFilePartAsText(file: FileUIPart) {
     if (header.includes(";base64")) {
       const binary = window.atob(payload);
       const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-      return new TextDecoder().decode(bytes);
+      return isBinaryish(file)
+        ? renderBinary(bytes)
+        : new TextDecoder().decode(bytes);
     }
     return decodeURIComponent(payload);
   } catch {
