@@ -1105,6 +1105,8 @@ function uploadErrorMessage(err: { code: string; message: string }) {
 }
 
 function AttachButton() {
+  return null as never;
+}
   const attachments = usePromptInputAttachments();
   return (
     // One trigger only. A <label htmlFor> around this button used to fire the
