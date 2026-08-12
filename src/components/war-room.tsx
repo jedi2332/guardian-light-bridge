@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -877,6 +877,15 @@ export function WarRoom() {
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
+            </button>
+            <button
+              onClick={() => setShowPrompt(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Show the instructions the AI sees"
+              title="See the exact instructions sent to the AI before every reply"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              What they see
             </button>
           </div>
         </div>
