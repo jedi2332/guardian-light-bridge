@@ -92,7 +92,7 @@ export const Route = createFileRoute("/api/chat")({
           return new Response("Missing LOVABLE_API_KEY", { status: 500 });
         }
         const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
-        const p = PERSONAS[personaKey];
+        // persona prompt is composed by buildSystemPrompt below
 
         // Hard-lock: for Kaleb/Irony solo, assert model + prompt hash match the
         // frozen 2026-07-02 lock before touching the gateway. Any drift throws
