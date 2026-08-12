@@ -1128,9 +1128,32 @@ function SystemPromptViewer({
     model: string;
     lockLabel: string;
     systemPrompt: string;
+    lastPayload: {
+      at: string;
+      persona: string;
+      model: string;
+      system: string;
+      messages: unknown;
+    } | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [tab, setTab] = useState<"system" | "payload">("system");
+
+  const payloadText = data?.lastPayload
+    ? JSON.stringify(
+        {
+          sent_at: data.lastPayload.at,
+          persona: data.lastPayload.persona,
+          model: data.lastPayload.model,
+          system: data.lastPayload.system,
+          messages: data.lastPayload.messages,
+        },
+        null,
+        2,
+      )
+    : "Nothing sent yet in this session — send one message, then reopen this to see the exact payload.";
+  const shownText = tab === "system" ? (data?.systemPrompt ?? "Loading…") : payloadText;
 
   useEffect(() => {
     let cancelled = false;
@@ -1172,7 +1195,7 @@ function SystemPromptViewer({
             <button
               onClick={async () => {
                 if (!data) return;
-                const ok = await copyTextSafe(data.systemPrompt);
+                const ok = await copyTextSafe(shownText);
                 if (ok) {
                   setCopiedPrompt(true);
                   setTimeout(() => setCopiedPrompt(false), 2000);
@@ -1192,18 +1215,33 @@ function SystemPromptViewer({
             </button>
           </div>
         </div>
+        <div className="flex gap-2 border-b border-border/60 px-4 py-2">
+          <button
+            onClick={() => setTab("system")}
+            className={`rounded-md px-2.5 py-1 text-xs ${tab === "system" ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10"}`}
+          >
+            Standing instructions
+          </button>
+          <button
+            onClick={() => setTab("payload")}
+            className={`rounded-md px-2.5 py-1 text-xs ${tab === "payload" ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10"}`}
+          >
+            Full last send
+          </button>
+        </div>
         <div className="overflow-y-auto px-4 py-3">
           {error ? (
             <p className="text-sm text-destructive">Couldn't load it: {error}</p>
           ) : (
             <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-white">
-              {data?.systemPrompt ?? "Loading…"}
+              {shownText}
             </pre>
           )}
         </div>
         <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
-          This is the entire standing instruction set — nothing else is added behind your back.
-          Your chat history is sent after it, exactly as you see it on screen.
+          {tab === "system"
+            ? "The entire standing instruction set — nothing else is added behind your back."
+            : "The literal request body from your most recent message: system prompt plus every message role/part, exactly as the model received it."}
         </div>
       </div>
     </div>

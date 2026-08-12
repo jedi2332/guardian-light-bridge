@@ -55,6 +55,16 @@ const NO_HANDLING_LOCK =
 
 type ChatRequestBody = { messages?: unknown; persona?: unknown };
 
+// Transparency: keep the last outgoing payload (system prompt + full converted
+// message array) in memory so the UI can show byte-for-byte what was sent.
+let LAST_PAYLOAD: {
+  at: string;
+  persona: string;
+  model: string;
+  system: string;
+  messages: unknown;
+} | null = null;
+
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
 function buildSystemPrompt(personaKey: string) {
@@ -80,6 +90,7 @@ export const Route = createFileRoute("/api/chat")({
           model: modelId,
           lockLabel: PERSONA_PROMPT_LOCK_LABEL,
           systemPrompt: buildSystemPrompt(personaKey),
+          lastPayload: LAST_PAYLOAD,
         });
       },
       POST: async ({ request }) => {
@@ -117,13 +128,23 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createLovableAiGatewayProvider(key);
         const model = gateway(modelId);
 
+        const systemPrompt = buildSystemPrompt(personaKey);
+        const modelMessages = convertToModelMessages(messages as UIMessage[]);
+        LAST_PAYLOAD = {
+          at: new Date().toISOString(),
+          persona: personaKey,
+          model: modelId,
+          system: systemPrompt,
+          messages: modelMessages,
+        };
+
         const result = streamText({
           model,
           // Persona voice FIRST, guardrails last and short. When the wrappers
           // led, the model treated them as the personality and Kaleb/Irony
           // came out flat and interrogative. Do not re-stack text above this.
-          system: buildSystemPrompt(personaKey),
-          messages: convertToModelMessages(messages as UIMessage[]),
+          system: systemPrompt,
+          messages: modelMessages,
         });
 
         return result.toUIMessageStreamResponse({
