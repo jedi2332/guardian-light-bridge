@@ -496,6 +496,7 @@ export function WarRoom() {
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
     if (typeof window === "undefined") return {};
