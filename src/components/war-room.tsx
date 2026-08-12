@@ -810,6 +810,15 @@ export function WarRoom() {
               {voicesOn ? "Voices on" : "Voices off"}
             </button>
             <button
+              onClick={() => setShowPrompt(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-persona-vee/70 bg-persona-vee/10 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-persona-vee/20"
+              aria-label="Show the instructions the AI sees"
+              title="See the exact instructions sent to the AI before every reply"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              What they see
+            </button>
+            <button
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
                 const ok = await copyTextSafe(transcript);
@@ -881,15 +890,6 @@ export function WarRoom() {
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
-            </button>
-            <button
-              onClick={() => setShowPrompt(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
-              aria-label="Show the instructions the AI sees"
-              title="See the exact instructions sent to the AI before every reply"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              What they see
             </button>
           </div>
         </div>
