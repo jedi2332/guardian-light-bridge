@@ -760,6 +760,9 @@ export function WarRoom() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <OtherAddressNotice empty={messages.length === 0} />
+      {showPrompt && (
+        <SystemPromptViewer persona={persona} onClose={() => setShowPrompt(false)} />
+      )}
       {/* Header */}
       <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
