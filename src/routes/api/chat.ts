@@ -55,9 +55,33 @@ const NO_HANDLING_LOCK =
 
 type ChatRequestBody = { messages?: unknown; persona?: unknown };
 
+// Single source of truth for the system prompt, so the "What Sophie Sees"
+// viewer in the UI shows byte-for-byte what actually gets sent.
+function buildSystemPrompt(personaKey: string) {
+  const p = PERSONAS[personaKey] ?? PERSONAS.room;
+  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}`;
+}
+
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
+      GET: async ({ request }) => {
+        // Transparency endpoint: returns the exact system prompt for a persona.
+        const url = new URL(request.url);
+        const raw = url.searchParams.get("persona") ?? "room";
+        const personaKey = raw in PERSONAS ? raw : "room";
+        const modelId =
+          personaKey === "kaleb" || personaKey === "irony"
+            ? lockedModelFor(personaKey as "kaleb" | "irony")
+            : "google/gemini-3-flash-preview";
+        return Response.json({
+          persona: personaKey,
+          personaName: PERSONAS[personaKey].name,
+          model: modelId,
+          lockLabel: PERSONA_PROMPT_LOCK_LABEL,
+          systemPrompt: buildSystemPrompt(personaKey),
+        });
+      },
       POST: async ({ request }) => {
         const { messages, persona } = (await request.json()) as ChatRequestBody;
         if (!Array.isArray(messages)) {
@@ -68,7 +92,7 @@ export const Route = createFileRoute("/api/chat")({
           return new Response("Missing LOVABLE_API_KEY", { status: 500 });
         }
         const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
-        const p = PERSONAS[personaKey];
+        // persona prompt is composed by buildSystemPrompt below
 
         // Hard-lock: for Kaleb/Irony solo, assert model + prompt hash match the
         // frozen 2026-07-02 lock before touching the gateway. Any drift throws
@@ -98,7 +122,7 @@ export const Route = createFileRoute("/api/chat")({
           // Persona voice FIRST, guardrails last and short. When the wrappers
           // led, the model treated them as the personality and Kaleb/Irony
           // came out flat and interrogative. Do not re-stack text above this.
-          system: `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}`,
+          system: buildSystemPrompt(personaKey),
           messages: convertToModelMessages(messages as UIMessage[]),
         });
 

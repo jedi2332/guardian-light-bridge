@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -496,6 +496,7 @@ export function WarRoom() {
   const [persistenceReady, setPersistenceReady] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
+  const [showPrompt, setShowPrompt] = useState(false);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
     if (typeof window === "undefined") return {};
@@ -759,6 +760,9 @@ export function WarRoom() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       <OtherAddressNotice empty={messages.length === 0} />
+      {showPrompt && (
+        <SystemPromptViewer persona={persona} onClose={() => setShowPrompt(false)} />
+      )}
       {/* Header */}
       <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
@@ -877,6 +881,15 @@ export function WarRoom() {
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
+            </button>
+            <button
+              onClick={() => setShowPrompt(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              aria-label="Show the instructions the AI sees"
+              title="See the exact instructions sent to the AI before every reply"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              What they see
             </button>
           </div>
         </div>
@@ -1098,6 +1111,106 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
 }
 
 function uploadErrorMessage(err: { code: string; message: string }) {
+  return uploadErrorMessageImpl(err);
+}
+
+// Shows the exact system prompt the AI receives before every reply — pulled
+// live from /api/chat so it can never drift from what's actually sent.
+function SystemPromptViewer({
+  persona,
+  onClose,
+}: {
+  persona: PersonaKey;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<{
+    personaName: string;
+    model: string;
+    lockLabel: string;
+    systemPrompt: string;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/chat?persona=${encodeURIComponent(persona)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((json) => {
+        if (!cancelled) setData(json);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not load");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [persona]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+      role="dialog"
+      aria-modal="true"
+      aria-label="What the AI sees"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-border/60 px-4 py-3">
+          <div>
+            <div className="text-sm font-semibold text-white">
+              What {data?.personaName ?? "they"} see before every reply
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {data ? `Model ${data.model} · prompt lock ${data.lockLabel}` : "Loading…"}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                if (!data) return;
+                const ok = await copyTextSafe(data.systemPrompt);
+                if (ok) {
+                  setCopiedPrompt(true);
+                  setTimeout(() => setCopiedPrompt(false), 2000);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-white hover:border-border"
+            >
+              {copiedPrompt ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedPrompt ? "Copied" : "Copy"}
+            </button>
+            <button
+              onClick={onClose}
+              className="grid h-8 w-8 place-items-center rounded-md text-white hover:bg-white/10"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <div className="overflow-y-auto px-4 py-3">
+          {error ? (
+            <p className="text-sm text-destructive">Couldn't load it: {error}</p>
+          ) : (
+            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-white">
+              {data?.systemPrompt ?? "Loading…"}
+            </pre>
+          )}
+        </div>
+        <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
+          This is the entire standing instruction set — nothing else is added behind your back.
+          Your chat history is sent after it, exactly as you see it on screen.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function uploadErrorMessageImpl(err: { code: string; message: string }) {
   if (err.code === "max_file_size") {
     return "That clip is too large for this room. Try one under 4 GB.";
   }
