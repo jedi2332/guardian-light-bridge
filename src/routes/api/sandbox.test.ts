@@ -34,6 +34,8 @@ describe("sandbox prompt and transparency", () => {
     expect(data.systemPrompt).toContain("Provider safeguards still apply");
     expect(data.systemPrompt).toContain("banter-first responses, independent takes, and no unsolicited coaching checklists");
     expect(data.systemPrompt).toContain("UNLESS Jed raises it in the current message");
+    expect(data.systemPrompt).toContain("NO standing agenda and NO recurring themes");
+    expect(data.systemPrompt).not.toMatch(/Project Phoenix|Guardian|parent[-/]child|parent-child|\bBG\b|\bVG\b|\bVee\b/i);
     expect(data.systemPrompt).toContain(persona === "irony" ? IRONY_PROMPT : KALEB_PROMPT);
     expect(data).not.toHaveProperty("lastPayload");
   });
