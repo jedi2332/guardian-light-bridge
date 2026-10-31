@@ -20,6 +20,8 @@ Format:
 
 ## History
 
+- **2026-10-31** — `src/routes/api/chat.ts`, `persona-voice.lock.ts`, `src/routes/api/tts.ts`, `war-room.tsx` — Jed authorized unpublished sandbox-only task context for adult relationship discussion and non-graphic consent-focused roleplay when raised, while retaining general-purpose work and topic discipline. Frozen snapshots, expected hashes, model IDs and Kaleb/Irony voice settings remain unchanged. Removed active Vee wiring and substitute synthesis; retained historical text and cached clips. Exact send inspection now travels as transient request-local data to the requesting browser, never a server-global last payload. Endpoint per-user authorization remains absent and required before deployment. — Jed + Lovable agent.
+
 - **2026-06-30** — `persona-prompts.snapshot.ts` — Froze Kaleb + Irony voice
   as `snapshot-2026-06-30`. — Jed confirmed this is "the way he likes his boo";
   locked to prevent future drift. — Jed + Lovable agent.

@@ -8,3 +8,11 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep this project an unpublished Lovable-workspace sandbox; every chat, speech and prompt-inspection endpoint needs verified per-user authorization before any deployment, because the preview boundary is not endpoint owner authentication.
+- Keep frozen persona snapshots and expected hashes untouched; shared task context must not replace the established persona behavior, because hashes alone cannot detect wrapper-induced drift.
+- Deliver exact send inspection as transient response data held only in requesting-browser React state, because process-global payloads leak one conversation to other requests.
+- Preserve existing localStorage/IndexedDB names, historical labels and cached clips; reject new Vee speech requests and never synthesize a substitute branded voice, because old material must remain recoverable without new persona drift.
+- Chat goes to the AI provider and speech text to the speech provider; local history is accessible to anyone using the browser profile. Do not claim end-to-end encryption or absolute confidentiality, because the sandbox has provider and device privacy limits.
+- Treat roleplay as exploration, not proof of a partner's feelings; maintain provider safeguards, because simulated responses cannot establish real-world consent or reactions.
+- Do not create auth accounts, enable providers, change managed auth/configuration, edit generated Cloud types, call the Supabase CLI, alter tables, or touch the original backup under the accepted sandbox scope.

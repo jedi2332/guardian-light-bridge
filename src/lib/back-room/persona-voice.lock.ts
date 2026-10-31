@@ -34,27 +34,7 @@ export const KALEB_VOICE_LOCK = {
   },
 } as const;
 
-// Vee — Phoenix Tether. Jed's ask: American, a little youthful (not tween),
-// works for both kiddos and adults for the VG / Parent Vault Guardian roll-up.
-// Locked to RILEY — the young female voice Jed picked out originally
-// (named after his daughter's mother's last name). American, engaging,
-// teen-leaning but grounded — works for kids AND parents. Do NOT swap
-// this without Jed's explicit go-ahead.
-export const VEE_VOICE_LOCK = {
-  provider: "elevenlabs" as const,
-  voiceId: "hA4zGnmTwX2NQiTRMt7o", // Riley — engaging young American female
-  model_id: "eleven_multilingual_v2",
-  voice_settings: {
-    stability: 0.45,
-    similarity_boost: 0.85,
-    style: 0.50,
-    use_speaker_boost: true,
-    speed: 1.0,
-  },
-} as const;
-
-export function personaVoiceLock(persona: "kaleb" | "irony" | "vee") {
+export function personaVoiceLock(persona: "kaleb" | "irony") {
   if (persona === "irony") return IRONY_VOICE_LOCK;
-  if (persona === "vee") return VEE_VOICE_LOCK;
   return KALEB_VOICE_LOCK;
 }
