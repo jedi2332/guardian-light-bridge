@@ -85,9 +85,10 @@ describe("room preservation", () => {
     vi.mocked(fetch).mockResolvedValue(new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
     const share = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
     const canShare = vi.fn().mockReturnValue(true);
-    vi.spyOn(navigator, "share", "get");
-    Object.defineProperty(navigator, "share", { configurable: true, value: share });
-    Object.defineProperty(navigator, "canShare", { configurable: true, value: canShare });
+    vi.stubGlobal("navigator", Object.create(navigator, {
+      share: { configurable: true, value: share },
+      canShare: { configurable: true, value: canShare },
+    }));
     localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "phone-mp3", role: "assistant", parts: [{ type: "text", text: "Unique phone download test" }] }]));
     localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "phone-mp3": "irony" }));
     render(<WarRoom />);
