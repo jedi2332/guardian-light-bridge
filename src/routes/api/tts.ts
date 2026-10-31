@@ -44,14 +44,13 @@ async function tryElevenLabs(
       },
     );
     if (!upstream.ok) {
-      const detail = await upstream.text().catch(() => "");
       console.warn(
         `[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`,
       );
       return {
         failure: {
           status: upstream.status,
-          detail: detail.slice(0, 500) || `ElevenLabs failed with ${upstream.status}`,
+          detail: "Branded voice unavailable",
         },
       };
     }
@@ -63,12 +62,12 @@ async function tryElevenLabs(
         "X-Voice-Locked": "true",
       },
     }) };
-  } catch (err) {
-    console.warn(`[tts] ElevenLabs threw for ${persona}:`, err);
+  } catch {
+    console.warn("[tts] Branded voice request failed; content omitted.");
     return {
       failure: {
         status: 0,
-        detail: err instanceof Error ? err.message.slice(0, 500) : "ElevenLabs request failed",
+        detail: "Branded voice request failed",
       },
     };
   }
@@ -81,17 +80,17 @@ export const Route = createFileRoute("/api/tts")({
         try {
           const { persona, text } = (await request.json()) as TtsBody;
           if (typeof text !== "string" || !text.trim()) {
-            return new Response("Missing text", { status: 400 });
+            return new Response("Missing text", { status: 400, headers: { "Cache-Control": "no-store" } });
           }
           if (persona !== "kaleb" && persona !== "irony") {
             return new Response(
-              `Voice not wired for persona="${String(persona)}"`,
-              { status: 400 },
+              "Voice not wired for this persona",
+              { status: 400, headers: { "Cache-Control": "no-store" } },
             );
           }
           const clean = cleanForTTS(text);
           if (!clean) {
-            return new Response("No speakable text", { status: 400 });
+            return new Response("No speakable text", { status: 400, headers: { "Cache-Control": "no-store" } });
           }
           const el = await tryElevenLabs(persona, clean, request.signal);
           if ("response" in el) return el.response;
@@ -99,11 +98,11 @@ export const Route = createFileRoute("/api/tts")({
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Voice-Provider": "elevenlabs", "X-Voice-Available": "false" },
           });
-        } catch (err) {
+        } catch {
           if (request.signal.aborted) {
-            return new Response(null, { status: 499 });
+            return new Response(null, { status: 499, headers: { "Cache-Control": "no-store" } });
           }
-          throw err;
+          return new Response("Speech request could not be processed", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
       },
     },

@@ -38,7 +38,7 @@ function NotFoundComponent() {
 
 function ErrorComponent({ error: routeError, reset }: ErrorComponentProps) {
   const error = routeError instanceof Error ? routeError : new Error(String(routeError));
-  console.error(error);
+  console.error("[room] Page failed; content omitted.");
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });

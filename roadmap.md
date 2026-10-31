@@ -1,4 +1,5 @@
 # Unpublished room sandbox
+- [x] Additional privacy review: removed raw app-side failure logs and global captured error memory; kept only content-free operational diagnostics; disabled SDK raw-error logging; enforced no-store on sensitive responses and API errors. Documented Lovable/AI/TTS retention limits without changing providers, safeguards, edit history or saved data. 29 affected tests pass; live prompt GET and invalid chat/speech POST return no-store. Live audio not exercised. Deployment authorization gate below remains unchanged.
 - [x] Accepted sandbox-only scope: Jed alone uses the Lovable workspace; no publish/deploy or changes to the original backup, managed auth/configuration, generated Cloud types, tables, or providers.
 - [x] Remove active BG/Vee wiring while preserving historical data and cached audio.
 - [x] Set adult relationship task context without changing frozen personas, voice settings, hashes or provider safeguards.
