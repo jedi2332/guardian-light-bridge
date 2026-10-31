@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { UIMessage } from "ai";
+
+const chatState = vi.hoisted(() => ({ onData: null as ((part: { type: string; data: unknown }) => void) | null, messages: [] as UIMessage[] }));
+vi.mock("@ai-sdk/react", () => ({ useChat: (options: { onData: typeof chatState.onData; messages: UIMessage[] }) => {
+  chatState.onData = options.onData;
+  chatState.messages = options.messages;
+  return { messages: options.messages, sendMessage: vi.fn(), setMessages: vi.fn(), status: "ready", error: undefined };
+} }));
+vi.mock("streamdown", () => ({ Streamdown: ({ children }: { children: string }) => <div>{children}</div> }));
+vi.mock("@/components/ai-elements/conversation", () => ({
+  Conversation: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ConversationContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  ConversationEmptyState: () => <div>Empty</div>, ConversationScrollButton: () => null,
+}));
+import { WarRoom } from "./war-room";
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem("war-room:voices-pref-version:v1", "2");
+  localStorage.setItem("war-room:voices-on:v1", "1");
+  localStorage.setItem("war-room:draft:v1", "Preserve this draft");
+  localStorage.setItem("war-room:messages:v1", JSON.stringify([
+    { id: "old-vee", role: "assistant", parts: [{ type: "text", text: "Vee: historical words preserved" }] },
+    { id: "old-irony", role: "assistant", parts: [{ type: "text", text: "Irony's saved words" }] },
+  ]));
+  localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "old-vee": "vee", "old-irony": "irony" }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ personaName: "The Room", model: "mock", lockLabel: "locked", systemPrompt: "standing" }), { headers: { "Content-Type": "application/json" } })));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mock-mp3");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe("room preservation", () => {
+  it("restores old chat/draft keys, historical Vee text, and never offers Vee speech", async () => {
+    render(<WarRoom />);
+    expect(screen.getByText("Vee: historical words preserved")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Hear Vee|Prepare vee|^Vee$/ })).toBeNull();
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("Preserve this draft");
+    await waitFor(() => expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(2));
+    expect(localStorage.getItem("war-room:draft:v1")).toBe("Preserve this draft");
+    expect(localStorage.getItem("war-room:message-personas:v1")).toContain('"old-vee":"vee"');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("copies preserved text and keeps native attachment selection", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy conversation" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.calls[0][0]).toContain("Vee: historical words preserved");
+    const file = new File(["local upload"], "review.txt", { type: "text/plain" });
+    fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByText("review.txt")).toBeTruthy());
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("mute persists, stops playback, and suppresses new synthesis", async () => {
+    const stop = vi.fn(); window.addEventListener("war-room:voice-stop", stop);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Turn voices off" }));
+    expect(localStorage.getItem("war-room:voices-on:v1")).toBe("0");
+    expect(stop).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Hear Irony" })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    window.removeEventListener("war-room:voice-stop", stop);
+  });
+  it("prepares a branded MP3 with a persistent save link", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Prepare irony voice clip download" }));
+    const link = await screen.findByRole("link", { name: "Save irony MP3 file" });
+    expect(link.getAttribute("download")).toMatch(/^irony-.*\.mp3$/);
+    expect(link.getAttribute("href")).toBe("blob:mock-mp3");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("retains text after unavailable voice and never requests another provider", async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response("Branded voice unavailable", { status: 503 }));
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Hear Irony" }));
+    await screen.findByRole("button", { name: "Voice unavailable — retry" });
+    expect(screen.getByText("Irony's saved words")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("holds transient exact send in this room only, with no browser persistence", async () => {
+    const { unmount } = render(<WarRoom />);
+    const { act } = await import("@testing-library/react");
+    act(() => chatState.onData?.({ type: "data-send-payload", data: { at: "now", persona: "irony", model: "mock", system: "standing", messages: [{ role: "user", content: "request-local-only" }] } }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the instructions the AI sees" }));
+    await screen.findByText("standing");
+    fireEvent.click(screen.getByRole("button", { name: "Full last send" }));
+    expect(screen.getByText(/request-local-only/)).toBeTruthy();
+    expect(JSON.stringify(localStorage)).not.toContain("request-local-only");
+    unmount(); render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Show the instructions the AI sees" }));
+    fireEvent.click(screen.getByRole("button", { name: "Full last send" }));
+    expect(screen.queryByText(/request-local-only/)).toBeNull();
+  });
+});
