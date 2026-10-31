@@ -1611,7 +1611,6 @@ function PlayVoiceButton({
         setState("idle");
         return;
       }
-      console.error("[PlayVoice]", err);
       if (isAutoplayBlockedError(err)) {
         // Browser blocked autoplay — the ElevenLabs clip is cached and ready.
         // Do NOT fall back to browser TTS; wait for the user to click.
@@ -1705,7 +1704,6 @@ function DownloadVoiceButton({
       setFilename(`${persona}-${stamp}.mp3`);
       setState("ready");
     } catch (err) {
-      console.error("[DownloadVoice]", err);
       setState("error");
     }
   };
@@ -1890,7 +1888,6 @@ function PlayRoomButton({
         setState("idle");
         return;
       }
-      console.error("[PlayRoom]", err);
       if (isAutoplayBlockedError(err)) {
         // Autoplay blocked — clips are cached. Wait for a user click.
         setCurrent(null);

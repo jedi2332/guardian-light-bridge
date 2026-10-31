@@ -44,14 +44,13 @@ async function tryElevenLabs(
       },
     );
     if (!upstream.ok) {
-      const detail = await upstream.text().catch(() => "");
       console.warn(
         `[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`,
       );
       return {
         failure: {
           status: upstream.status,
-          detail: detail.slice(0, 500) || `ElevenLabs failed with ${upstream.status}`,
+          detail: "Branded voice unavailable",
         },
       };
     }
@@ -63,12 +62,12 @@ async function tryElevenLabs(
         "X-Voice-Locked": "true",
       },
     }) };
-  } catch (err) {
-    console.warn(`[tts] ElevenLabs threw for ${persona}:`, err);
+  } catch {
+    console.warn("[tts] Branded voice request failed; content omitted.");
     return {
       failure: {
         status: 0,
-        detail: err instanceof Error ? err.message.slice(0, 500) : "ElevenLabs request failed",
+        detail: "Branded voice request failed",
       },
     };
   }

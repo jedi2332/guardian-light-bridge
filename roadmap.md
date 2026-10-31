@@ -1,4 +1,5 @@
 # Unpublished room sandbox
+- [ ] Additional privacy review: remove unnecessary app-side content-bearing error logs and global error memory, verify no-store sensitive responses, document operational retention limits without changing providers or history.
 - [x] Accepted sandbox-only scope: Jed alone uses the Lovable workspace; no publish/deploy or changes to the original backup, managed auth/configuration, generated Cloud types, tables, or providers.
 - [x] Remove active BG/Vee wiring while preserving historical data and cached audio.
 - [x] Set adult relationship task context without changing frozen personas, voice settings, hashes or provider safeguards.
