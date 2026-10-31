@@ -1543,7 +1543,7 @@ function PlayVoiceButton({
   autoPlay?: boolean;
   onAutoPlayConsumed?: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "fallback" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const [provider, setProvider] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -1574,7 +1574,7 @@ function PlayVoiceButton({
   const play = async (forceStart = false) => {
     onAutoPlayConsumed?.();
     if (!text) return;
-    if (state === "playing" || state === "loading" || state === "fallback") {
+    if (state === "playing" || state === "loading") {
       stop();
       return;
     }
@@ -1603,7 +1603,7 @@ function PlayVoiceButton({
         audioRef.current = null;
         setState("error");
       };
-      setState(voiceProvider === "elevenlabs" ? "playing" : "fallback");
+      setState("playing");
       await audio.play();
     } catch (err) {
       abortControllerRef.current = null;
@@ -1646,7 +1646,6 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "fallback" ? "Backup AI voice" :
     state === "error" ? "Voice unavailable — retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
@@ -1660,7 +1659,7 @@ function PlayVoiceButton({
           : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
       )}
       aria-label={label}
-      title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Backup AI voice active — not browser speech" : label}
+      title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : label}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
@@ -1790,7 +1789,7 @@ function PlayRoomButton({
   autoPlay?: boolean;
   onAutoPlayConsumed?: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "fallback" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const [current, setCurrent] = useState<"kaleb" | "irony" | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -1860,7 +1859,7 @@ function PlayRoomButton({
   const playAll = async () => {
     onAutoPlayConsumed?.();
     if (!fullText || blocks.length === 0) return;
-    if (state === "playing" || state === "loading" || state === "fallback") {
+    if (state === "playing" || state === "loading") {
       stop();
       return;
     }
@@ -1876,9 +1875,9 @@ function PlayRoomButton({
         const following = blocks[i + 1];
         nextClip = following ? fetchVoiceClip(following.persona, following.text) : null;
         if (nextClip) void nextClip.catch(() => undefined);
-        const { blob, provider } = await clip;
+        const { blob } = await clip;
         setCurrent(block.persona);
-        setState(provider === "elevenlabs" ? "playing" : "fallback");
+        setState("playing");
         await playBlob(block.persona, blob);
       }
       if (!cancelledRef.current) {
@@ -1927,7 +1926,6 @@ function PlayRoomButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
-    state === "fallback" ? "Backup AI voice" :
     state === "error" ? "Voice unavailable — retry Room" :
     "▶ Play the Room";
 

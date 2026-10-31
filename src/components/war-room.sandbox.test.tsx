@@ -76,11 +76,12 @@ describe("room preservation", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("retains text after unavailable voice and never requests another provider", async () => {
+    localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "old-irony", role: "assistant", parts: [{ type: "text", text: "Saved words for failure check" }] }]));
     vi.mocked(fetch).mockResolvedValue(new Response("Branded voice unavailable", { status: 503 }));
     render(<WarRoom />);
     fireEvent.click(screen.getByRole("button", { name: "Hear Irony" }));
     await screen.findByRole("button", { name: "Voice unavailable — retry" });
-    expect(screen.getByText("Irony's saved words")).toBeTruthy();
+    expect(screen.getByText("Saved words for failure check")).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("holds transient exact send in this room only, with no browser persistence", async () => {
