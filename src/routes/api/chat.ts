@@ -85,11 +85,11 @@ export const Route = createFileRoute("/api/chat")({
       POST: async ({ request }) => {
         const { messages, persona } = (await request.json()) as ChatRequestBody;
         if (!Array.isArray(messages)) {
-          return new Response("Messages are required", { status: 400 });
+          return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
         const key = process.env.LOVABLE_API_KEY;
         if (!key) {
-          return new Response("Missing LOVABLE_API_KEY", { status: 500 });
+          return new Response("Missing LOVABLE_API_KEY", { status: 500, headers: { "Cache-Control": "no-store" } });
         }
         const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
         // persona prompt is composed by buildSystemPrompt below
@@ -109,7 +109,7 @@ export const Route = createFileRoute("/api/chat")({
           }
         } catch (e) {
           if (e instanceof PersonaLockViolation) {
-            return new Response(`Persona lock violation: ${e.message}`, { status: 500 });
+            return new Response("Persona lock violation", { status: 500, headers: { "Cache-Control": "no-store" } });
           }
           throw e;
         }
@@ -129,6 +129,8 @@ export const Route = createFileRoute("/api/chat")({
 
         const result = streamText({
           model,
+          // SDK defaults may log raw provider errors; emit no content diagnostics.
+          onError: () => {},
           // Persona voice FIRST, guardrails last and short. When the wrappers
           // led, the model treated them as the personality and Kaleb/Irony
           // came out flat and interrogative. Do not re-stack text above this.
@@ -141,9 +143,10 @@ export const Route = createFileRoute("/api/chat")({
         return createUIMessageStreamResponse({
           headers: { "Cache-Control": "no-store" },
           stream: createUIMessageStream({
+            onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
               writer.write({ type: "data-send-payload", data: payload, transient: true });
-              writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[] }));
+              writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
             },
           }),
         });

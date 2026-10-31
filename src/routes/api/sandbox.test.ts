@@ -61,6 +61,26 @@ describe("sandbox prompt and transparency", () => {
 });
 
 describe("branded synthesis only", () => {
+  it("does not log provider error bodies or thrown error content", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchMock = vi.fn().mockRejectedValue(new Error("speech-private-secret"));
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await tts.POST(post("/api/tts", { persona: "irony", text: "speech-private-secret" }));
+    expect(response.status).toBe(503);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("speech-private-secret");
+    expect(await response.text()).not.toContain("speech-private-secret");
+  });
+  it.each([
+    { text: "Hello", persona: "private-input-secret" },
+    { text: "", persona: "kaleb" },
+    { text: "[SFX: silence]", persona: "irony" },
+  ])("keeps speech validation responses no-store without reflecting supplied values", async (body) => {
+    const response = await tts.POST(post("/api/tts", body));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.text()).not.toContain("private-input-secret");
+  });
   it("rejects Vee before calling a provider", async () => {
     const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);
     expect((await tts.POST(post("/api/tts", { persona: "vee", text: "historical" }))).status).toBe(400);

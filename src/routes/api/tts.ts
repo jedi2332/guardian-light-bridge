@@ -80,17 +80,17 @@ export const Route = createFileRoute("/api/tts")({
         try {
           const { persona, text } = (await request.json()) as TtsBody;
           if (typeof text !== "string" || !text.trim()) {
-            return new Response("Missing text", { status: 400 });
+            return new Response("Missing text", { status: 400, headers: { "Cache-Control": "no-store" } });
           }
           if (persona !== "kaleb" && persona !== "irony") {
             return new Response(
-              `Voice not wired for persona="${String(persona)}"`,
-              { status: 400 },
+              "Voice not wired for this persona",
+              { status: 400, headers: { "Cache-Control": "no-store" } },
             );
           }
           const clean = cleanForTTS(text);
           if (!clean) {
-            return new Response("No speakable text", { status: 400 });
+            return new Response("No speakable text", { status: 400, headers: { "Cache-Control": "no-store" } });
           }
           const el = await tryElevenLabs(persona, clean, request.signal);
           if ("response" in el) return el.response;
@@ -98,11 +98,11 @@ export const Route = createFileRoute("/api/tts")({
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Voice-Provider": "elevenlabs", "X-Voice-Available": "false" },
           });
-        } catch (err) {
+        } catch {
           if (request.signal.aborted) {
-            return new Response(null, { status: 499 });
+            return new Response(null, { status: 499, headers: { "Cache-Control": "no-store" } });
           }
-          throw err;
+          return new Response("Speech request could not be processed", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
       },
     },
