@@ -82,7 +82,10 @@ describe("room preservation", () => {
   });
   it("shares the complete named MP3 on phones and keeps download/open fallbacks after rejection", async () => {
     const bytes = new Uint8Array([73, 68, 51, 0, 255, 1, 128, 2]);
-    vi.mocked(fetch).mockResolvedValue(new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
+    const response = new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } });
+    // Response is Node-native in this harness; use a DOM Blob for DOM File/FileReader.
+    vi.spyOn(response, "blob").mockResolvedValue(new Blob([bytes], { type: "audio/mpeg" }));
+    vi.mocked(fetch).mockResolvedValue(response);
     const share = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
     const canShare = vi.fn().mockReturnValue(true);
     vi.stubGlobal("navigator", Object.create(navigator, {

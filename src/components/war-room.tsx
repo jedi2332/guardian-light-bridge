@@ -1694,7 +1694,7 @@ function DownloadVoiceButton({
   let canShareFile = false;
   try {
     canShareFile = Boolean(saveFile && typeof navigator !== "undefined" &&
-      navigator.share && navigator.canShare?.({ files: [saveFile] }));
+      typeof navigator.share === "function" && navigator.canShare?.({ files: [saveFile] }));
   } catch { /* File sharing is optional; the direct download remains available. */ }
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
