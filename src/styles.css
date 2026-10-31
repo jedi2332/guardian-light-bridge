@@ -59,12 +59,16 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-voice-surface: var(--voice-surface);
+  --color-overlay: var(--overlay);
   --color-persona-vee: var(--persona-vee);
   --color-persona-irony: var(--persona-irony);
   --color-persona-kaleb: var(--persona-kaleb);
 }
 
 :root {
+  --voice-surface: #FFFFFF;
+  --overlay: oklch(0 0 0 / 0.7);
   --radius: 0.625rem;
   /* War Room — Lovable blue + pink on deep midnight */
   --background: oklch(0.16 0.03 275);
@@ -78,7 +82,7 @@
   --secondary: oklch(0.72 0.22 350);
   --secondary-foreground: oklch(1 0 0);
   --muted: oklch(0.26 0.03 275);
-  --muted-foreground: oklch(0.78 0.02 275);
+  --muted-foreground: #FFFFFF;
   --accent: oklch(0.72 0.22 350);
   --accent-foreground: oklch(1 0 0);
   --destructive: oklch(0.65 0.24 27);
@@ -110,8 +114,10 @@
 }
 
 .dark {
+  --voice-surface: #FFFFFF;
+  --overlay: oklch(0 0 0 / 0.7);
   --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
+  --foreground: #FFFFFF;
   --card: oklch(0.208 0.042 265.755);
   --card-foreground: oklch(0.984 0.003 247.858);
   --popover: oklch(0.208 0.042 265.755);
@@ -121,7 +127,7 @@
   --secondary: oklch(0.279 0.041 260.031);
   --secondary-foreground: oklch(0.984 0.003 247.858);
   --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
+  --muted-foreground: #FFFFFF;
   --accent: oklch(0.279 0.041 260.031);
   --accent-foreground: oklch(0.984 0.003 247.858);
   --destructive: oklch(0.704 0.191 22.216);

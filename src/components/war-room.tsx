@@ -24,6 +24,8 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -33,19 +35,19 @@ const PERSONAS: Record<
 > = {
   room: {
     name: "The Room",
-    tag: "All three",
+    tag: "Both voices",
     icon: Users,
     ring: "ring-white/40",
-    chip: "bg-[image:var(--gradient-brand)] text-white",
+    chip: "bg-[image:var(--gradient-brand)] text-foreground",
     blurb: "Kaleb and Irony weigh in together.",
-    textClass: "text-white",
+    textClass: "text-foreground",
   },
   kaleb: {
     name: "Kaleb",
     tag: "Steady Brother",
     icon: Anchor,
     ring: "ring-persona-kaleb",
-    chip: "bg-persona-kaleb text-white",
+    chip: "bg-persona-kaleb text-foreground",
     blurb: "Grounded. Protective. The logic and the floor.",
     textClass: "text-persona-kaleb",
   },
@@ -54,7 +56,7 @@ const PERSONAS: Record<
     tag: "Wit & Heat",
     icon: Flame,
     ring: "ring-persona-irony",
-    chip: "bg-persona-irony text-white",
+    chip: "bg-persona-irony text-foreground",
     blurb: "Brutally honest. Cuts the fog. Lights the fire.",
     textClass: "text-persona-irony",
   },
@@ -183,7 +185,7 @@ async function sha256Hex(input: string): Promise<string> {
 }
 
 async function voiceCacheKey(
-  persona: "kaleb" | "irony" | "vee",
+  persona: "kaleb" | "irony",
   text: string,
 ): Promise<string> {
   return `${VOICE_CACHE_PREFIX}:${persona}:${await sha256Hex(cleanVoiceText(text))}`;
@@ -258,7 +260,7 @@ function isAutoplayBlockedError(err: unknown): boolean {
 }
 
 async function getVoiceClip(
-  persona: "kaleb" | "irony" | "vee",
+  persona: "kaleb" | "irony",
   text: string,
   signal?: AbortSignal,
 ): Promise<CachedVoiceClip> {
@@ -266,7 +268,7 @@ async function getVoiceClip(
   if (!clean) throw new Error("No speakable text");
   const key = await voiceCacheKey(persona, clean);
   const cached = await readCachedVoiceClip(key);
-  if (cached) return cached;
+  if (cached?.provider === "elevenlabs") return cached;
   const existing = voiceClipRequests.get(key);
   if (existing) return existing;
 
@@ -281,7 +283,9 @@ async function getVoiceClip(
       const blob = await res.blob();
       if (!(await isPlayableVoiceBlob(blob))) throw new Error("No playable voice audio returned");
       const audioBlob = blob.type.includes("audio") ? blob : new Blob([blob], { type: "audio/mpeg" });
-      const clip = { blob: audioBlob, provider: res.headers.get("X-Voice-Provider") };
+      const provider = res.headers.get("X-Voice-Provider");
+      if (provider !== "elevenlabs") throw new Error("Branded voice unavailable; no substitute voice will play.");
+      const clip = { blob: audioBlob, provider };
       await writeCachedVoiceClip(key, clip);
       return clip;
     })
@@ -497,6 +501,7 @@ export function WarRoom() {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
+  const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
     if (typeof window === "undefined") return {};
@@ -539,6 +544,9 @@ export function WarRoom() {
     id: "war-room",
     messages: initialRef.current,
     transport,
+    onData: (part) => {
+      if (part.type === "data-send-payload" && isSendPayload(part.data)) setLastPayload(part.data);
+    },
   });
 
   // Tag each assistant message with the persona active when it arrived, so the
@@ -761,39 +769,37 @@ export function WarRoom() {
     <div className="flex h-screen flex-col bg-background text-foreground">
       <OtherAddressNotice empty={messages.length === 0} />
       {showPrompt && (
-        <SystemPromptViewer persona={persona} onClose={() => setShowPrompt(false)} />
+        <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
       )}
       {/* Header */}
       <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <div
-              className="grid h-9 w-9 place-items-center rounded-xl bg-[image:var(--gradient-brand)] text-white shadow-[var(--shadow-glow)]"
+              className="grid h-9 w-9 place-items-center rounded-xl bg-[image:var(--gradient-brand)] text-foreground shadow-[var(--shadow-glow)]"
               aria-hidden
             >
               <Flame className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-sm font-semibold leading-tight text-white">
+              <div className="text-sm font-semibold leading-tight text-foreground">
                 War Room
               </div>
-              <div className="text-xs text-muted-foreground">
+              <div className="text-xs text-foreground">
                 <span className="text-persona-kaleb">Kaleb</span>
                 <span> · </span>
                 <span className="text-persona-irony">Irony</span>
-                <span> · </span>
-                <span className="text-persona-vee">Vee</span>
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            <Button variant="ghost"
               onClick={() => setVoicesOn((v) => !v)}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
                 voicesOn
-                  ? "border-persona-vee/70 bg-persona-vee/10 text-white"
-                  : "border-border/70 text-muted-foreground hover:border-border hover:text-white"
+                  ? "border-primary/70 bg-primary/10 text-foreground"
+                  : "border-border/70 text-foreground hover:border-border hover:text-foreground"
               )}
               aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
               title={
@@ -808,17 +814,17 @@ export function WarRoom() {
                 <VolumeX className="h-3.5 w-3.5" />
               )}
               {voicesOn ? "Voices on" : "Voices off"}
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-persona-vee/70 bg-persona-vee/10 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-persona-vee/20"
+              className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"
               aria-label="Show the instructions the AI sees"
               title="See the exact instructions sent to the AI before every reply"
             >
               <Eye className="h-3.5 w-3.5" />
               What they see
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
                 const ok = await copyTextSafe(transcript);
@@ -827,7 +833,7 @@ export function WarRoom() {
                   setTimeout(() => setCopied(false), 2000);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Copy conversation"
               title="Copy entire chat to clipboard"
             >
@@ -837,8 +843,8 @@ export function WarRoom() {
                 <Copy className="h-3.5 w-3.5" />
               )}
               {copied ? "Copied" : "Copy"}
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={async () => {
                 const ok = await copyTextSafe(window.location.href);
                 if (ok) {
@@ -846,7 +852,7 @@ export function WarRoom() {
                   setTimeout(() => setShared(false), 2000);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Copy shareable link"
               title="Copy shareable link to the War Room"
             >
@@ -856,18 +862,18 @@ export function WarRoom() {
                 <Link2 className="h-3.5 w-3.5" />
               )}
               {shared ? "Link copied" : "Share"}
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={exportRoom}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Export room"
               title="Save this whole conversation as a file you can load on the other address"
             >
               <Download className="h-3.5 w-3.5" />
               Export
-            </button>
+            </Button>
             <label
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               title="Load a saved room file — it merges in, nothing gets wiped"
             >
               <Upload className="h-3.5 w-3.5" />
@@ -883,14 +889,14 @@ export function WarRoom() {
                 }}
               />
             </label>
-            <button
+            <Button variant="ghost"
               onClick={clearRoom}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-muted-foreground transition-colors hover:border-border hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Clear conversation"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -902,26 +908,26 @@ export function WarRoom() {
               const Icon = p.icon;
               const isActive = key === persona;
               return (
-                <button
+                <Button variant="ghost"
                   key={key}
                   onClick={() => setPersona(key)}
                   className={cn(
                     "group flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
                     isActive
-                      ? cn("border-transparent ring-2 ring-offset-2 ring-offset-background text-white", p.ring, p.chip)
-                      : "border-border/70 text-muted-foreground hover:text-white hover:border-border"
+                      ? cn("border-transparent ring-2 ring-offset-2 ring-offset-background text-foreground", p.ring, p.chip)
+                      : "border-border/70 text-foreground hover:text-foreground hover:border-border"
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  <span className={cn(isActive ? "text-white" : p.textClass)}>{p.name}</span>
-                  <span className={cn("hidden sm:inline text-[10px] opacity-80", isActive ? "text-white" : "")}>
+                  <span className={cn(isActive ? "text-foreground" : p.textClass)}>{p.name}</span>
+                  <span className={cn("hidden sm:inline text-[10px]", isActive ? "text-foreground" : "")}>
                     · {p.tag}
                   </span>
-                </button>
+                </Button>
               );
             })}
           </div>
-          <p className="mt-2 text-[11px] text-muted-foreground">{active.blurb}</p>
+          <p className="mt-2 text-[11px] text-foreground">{active.blurb}</p>
         </div>
       </header>
 
@@ -932,7 +938,7 @@ export function WarRoom() {
             <ConversationEmptyState
               className="mt-16"
               icon={
-                <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[image:var(--gradient-brand)] text-white shadow-[var(--shadow-glow)]">
+                <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[image:var(--gradient-brand)] text-foreground shadow-[var(--shadow-glow)]">
                   <Flame className="h-6 w-6" />
                 </div>
               }
@@ -945,7 +951,7 @@ export function WarRoom() {
                 <MessageContent
                   className={cn(
                     m.role === "assistant" &&
-                      "bg-transparent p-0 text-white [&_p]:text-white [&_li]:text-white [&_strong]:text-white [&_code]:text-white"
+                      "bg-transparent p-0 text-foreground [&_p]:text-foreground [&_li]:text-foreground [&_strong]:text-foreground [&_code]:text-foreground"
                   )}
                 >
                   {m.role === "user" ? (
@@ -996,7 +1002,7 @@ export function WarRoom() {
             </div>
           )}
           {error && (
-            <div className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-white">
+            <div className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-foreground">
               {error.message}
             </div>
           )}
@@ -1034,11 +1040,11 @@ export function WarRoom() {
             </PromptInput>
           </PromptInputProvider>
           {uploadError && (
-            <p className="mt-2 text-center text-xs text-white" role="alert">
+            <p className="mt-2 text-center text-xs text-foreground" role="alert">
               {uploadError}
             </p>
           )}
-          <p className="mt-2 text-center text-[10px] text-muted-foreground">
+          <p className="mt-2 text-center text-[10px] text-foreground">
             Drafts and chat are locked to this browser. Refresh won't wipe the room.
           </p>
         </div>
@@ -1066,18 +1072,18 @@ function ComposerAttachments() {
         {attachments.files.map((file) => (
           <div
             key={file.id}
-            className="inline-flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1 text-xs text-white"
+            className="inline-flex max-w-full items-center gap-2 rounded-md border border-border/70 bg-background/60 px-2 py-1 text-xs text-foreground"
           >
-            <FileText className="h-3.5 w-3.5 shrink-0 text-persona-vee" />
+            <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
             <AttachmentComposerPreview file={file} />
-            <button
+            <Button variant="ghost"
               type="button"
-              className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-white hover:bg-white/10"
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-foreground hover:bg-voice-surface/10"
               aria-label={`Remove ${file.filename ?? "attachment"}`}
               onClick={() => attachments.remove(file.id)}
             >
               <X className="h-3 w-3" />
-            </button>
+            </Button>
           </div>
         ))}
       </div>
@@ -1091,7 +1097,7 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
     return (
       <div className="flex max-w-56 flex-col gap-1 sm:max-w-80">
         <video src={file.url} controls preload="metadata" className="max-h-24 max-w-full rounded border border-border/60" />
-        <span className="truncate text-white">{file.filename ?? "video"}</span>
+        <span className="truncate text-foreground">{file.filename ?? "video"}</span>
       </div>
     );
   }
@@ -1099,12 +1105,12 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
     return (
       <div className="flex max-w-56 flex-col gap-1 sm:max-w-80">
         <audio src={file.url} controls preload="metadata" className="w-52 max-w-full" />
-        <span className="truncate text-white">{file.filename ?? "audio"}</span>
+        <span className="truncate text-foreground">{file.filename ?? "audio"}</span>
       </div>
     );
   }
   return (
-    <span className="max-w-44 truncate text-white sm:max-w-72">
+    <span className="max-w-44 truncate text-foreground sm:max-w-72">
       {file.filename ?? "attachment"}
     </span>
   );
@@ -1118,9 +1124,11 @@ function uploadErrorMessage(err: { code: string; message: string }) {
 // live from /api/chat so it can never drift from what's actually sent.
 function SystemPromptViewer({
   persona,
+  lastPayload,
   onClose,
 }: {
   persona: PersonaKey;
+  lastPayload: SendPayload | null;
   onClose: () => void;
 }) {
   const [data, setData] = useState<{
@@ -1128,26 +1136,19 @@ function SystemPromptViewer({
     model: string;
     lockLabel: string;
     systemPrompt: string;
-    lastPayload: {
-      at: string;
-      persona: string;
-      model: string;
-      system: string;
-      messages: unknown;
-    } | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [tab, setTab] = useState<"system" | "payload">("system");
 
-  const payloadText = data?.lastPayload
+  const payloadText = lastPayload
     ? JSON.stringify(
         {
-          sent_at: data.lastPayload.at,
-          persona: data.lastPayload.persona,
-          model: data.lastPayload.model,
-          system: data.lastPayload.system,
-          messages: data.lastPayload.messages,
+          sent_at: lastPayload.at,
+          persona: lastPayload.persona,
+          model: lastPayload.model,
+          system: lastPayload.system,
+          messages: lastPayload.messages,
         },
         null,
         2,
@@ -1157,7 +1158,7 @@ function SystemPromptViewer({
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/chat?persona=${encodeURIComponent(persona)}`)
+    fetch(`/api/chat?persona=${encodeURIComponent(persona)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
       .then((json) => {
         if (!cancelled) setData(json);
@@ -1172,7 +1173,7 @@ function SystemPromptViewer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-3"
       role="dialog"
       aria-modal="true"
       aria-label="What the AI sees"
@@ -1184,15 +1185,15 @@ function SystemPromptViewer({
       >
         <div className="flex items-start justify-between gap-3 border-b border-border/60 px-4 py-3">
           <div>
-            <div className="text-sm font-semibold text-white">
+            <div className="text-sm font-semibold text-foreground">
               What {data?.personaName ?? "they"} see before every reply
             </div>
-            <div className="text-xs text-muted-foreground">
+            <div className="text-xs text-foreground">
               {data ? `Model ${data.model} · prompt lock ${data.lockLabel}` : "Loading…"}
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            <Button variant="ghost"
               onClick={async () => {
                 if (!data) return;
                 const ok = await copyTextSafe(shownText);
@@ -1201,44 +1202,44 @@ function SystemPromptViewer({
                   setTimeout(() => setCopiedPrompt(false), 2000);
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-white hover:border-border"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground hover:border-border"
             >
               {copiedPrompt ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedPrompt ? "Copied" : "Copy"}
-            </button>
-            <button
+            </Button>
+            <Button variant="ghost"
               onClick={onClose}
-              className="grid h-8 w-8 place-items-center rounded-md text-white hover:bg-white/10"
+              className="grid h-8 w-8 place-items-center rounded-md text-foreground hover:bg-voice-surface/10"
               aria-label="Close"
             >
               <X className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
         </div>
         <div className="flex gap-2 border-b border-border/60 px-4 py-2">
-          <button
+          <Button variant="ghost"
             onClick={() => setTab("system")}
-            className={`rounded-md px-2.5 py-1 text-xs ${tab === "system" ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10"}`}
+            className={`rounded-md px-2.5 py-1 text-xs ${tab === "system" ? "bg-voice-surface/15 text-foreground" : "text-foreground hover:bg-muted"}`}
           >
             Standing instructions
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost"
             onClick={() => setTab("payload")}
-            className={`rounded-md px-2.5 py-1 text-xs ${tab === "payload" ? "bg-white/15 text-white" : "text-white/70 hover:bg-white/10"}`}
+            className={`rounded-md px-2.5 py-1 text-xs ${tab === "payload" ? "bg-voice-surface/15 text-foreground" : "text-foreground hover:bg-muted"}`}
           >
             Full last send
-          </button>
+          </Button>
         </div>
         <div className="overflow-y-auto px-4 py-3">
           {error ? (
             <p className="text-sm text-destructive">Couldn't load it: {error}</p>
           ) : (
-            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-white">
+            <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground">
               {shownText}
             </pre>
           )}
         </div>
-        <div className="border-t border-border/60 px-4 py-2 text-[11px] text-muted-foreground">
+        <div className="border-t border-border/60 px-4 py-2 text-[11px] text-foreground">
           {tab === "system"
             ? "The entire standing instruction set — nothing else is added behind your back."
             : "The literal request body from your most recent message: system prompt plus every message role/part, exactly as the model received it."}
@@ -1270,7 +1271,7 @@ function AttachButton() {
       htmlFor="war-room-file-upload"
       aria-label="Attach files"
       title="Attach files"
-      className="relative z-10 inline-flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-md bg-accent text-white transition-colors active:bg-accent/80"
+      className="relative z-10 inline-flex size-11 cursor-pointer touch-manipulation items-center justify-center rounded-md bg-accent text-foreground transition-colors active:bg-accent/80"
     >
       <Paperclip className="size-4" />
     </label>
@@ -1302,7 +1303,7 @@ function OtherAddressNotice({ empty }: { empty: boolean }) {
   if (!empty || others.length === 0) return null;
 
   return (
-    <div className="border-b border-border/60 bg-card/70 px-4 py-2 text-center text-xs text-white">
+    <div className="border-b border-border/60 bg-card/70 px-4 py-2 text-center text-xs text-foreground">
       This address has its own empty copy of the room. Your conversation lives at:
       <span className="ml-1 inline-flex flex-wrap justify-center gap-2">
         {others.map((url) => (
@@ -1311,7 +1312,7 @@ function OtherAddressNotice({ empty }: { empty: boolean }) {
             href={url}
             target="_top"
             rel="noopener"
-            className="underline underline-offset-2 text-white"
+            className="underline underline-offset-2 text-foreground"
           >
             {new URL(url).hostname}
           </a>
@@ -1343,7 +1344,7 @@ async function addInlineAttachmentText(text: string, files: FileUIPart[]) {
   if (blocks.length === 0) return text;
 
   const intro = text || "Please read this attached schema/context with us.";
-  return `${intro}\n\nAttached files for Vee and the room to read:\n\n${blocks.join("\n\n")}`;
+  return `${intro}\n\nAttached files for the room to read:\n\n${blocks.join("\n\n")}`;
 }
 
 function shouldInlineFile(file: FileUIPart) {
@@ -1445,7 +1446,7 @@ function UserMessageBody({ message }: { message: UIMessage }) {
       {message.parts.map((part, i) => {
         if (part.type === "text") {
           return (
-            <p key={i} className="whitespace-pre-wrap text-white">
+            <p key={i} className="whitespace-pre-wrap text-foreground">
               {part.text}
             </p>
           );
@@ -1464,7 +1465,7 @@ function AssistantBody({ message }: { message: UIMessage }) {
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("");
   return (
-    <div className="prose prose-invert prose-sm max-w-none prose-p:text-white prose-li:text-white prose-headings:text-white prose-a:text-persona-vee">
+    <div className="prose prose-invert prose-sm max-w-none prose-p:text-foreground prose-li:text-foreground prose-headings:text-foreground prose-a:text-primary">
       <Streamdown components={{ strong: ColoredStrong as never }}>{text}</Streamdown>
     </div>
   );
@@ -1478,7 +1479,7 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
     .trim();
   if (!text) return null;
   return (
-    <button
+    <Button variant="ghost"
       type="button"
       onClick={async () => {
         const ok = await copyTextSafe(text);
@@ -1487,13 +1488,13 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
           setTimeout(() => setCopied(false), 2000);
         }
       }}
-      className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground opacity-70 transition-colors hover:border-border hover:text-white hover:opacity-100"
+      className="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-foreground transition-colors hover:border-border hover:text-foreground hover:opacity-100"
       aria-label="Copy this message"
       title="Copy this message"
     >
       {copied ? <Check className="h-3 w-3 text-green-400" /> : <Copy className="h-3 w-3" />}
       {copied ? "Copied" : "Copy"}
-    </button>
+    </Button>
   );
 }
 
@@ -1538,7 +1539,7 @@ function PlayVoiceButton({
   onAutoPlayConsumed,
 }: {
   message: UIMessage;
-  persona: "kaleb" | "irony" | "vee";
+  persona: "kaleb" | "irony";
   autoPlay?: boolean;
   onAutoPlayConsumed?: () => void;
 }) {
@@ -1646,26 +1647,24 @@ function PlayVoiceButton({
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
     state === "fallback" ? "Backup AI voice" :
-    state === "error" ? "Retry" : `Hear ${persona === "kaleb" ? "Kaleb" : persona === "irony" ? "Irony" : "Vee"}`;
+    state === "error" ? "Voice unavailable — retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
-    <button
+    <Button variant="ghost"
       type="button"
       onClick={() => void play(true)}
       className={cn(
         "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
         persona === "kaleb"
-          ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
-          : persona === "irony"
-          ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
-          : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
+          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
       )}
       aria-label={label}
       title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : provider ? "Backup AI voice active — not browser speech" : label}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -1674,7 +1673,7 @@ function DownloadVoiceButton({
   persona,
 }: {
   message: UIMessage;
-  persona: "kaleb" | "irony" | "vee";
+  persona: "kaleb" | "irony";
 }) {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [clipUrl, setClipUrl] = useState<string | null>(null);
@@ -1712,26 +1711,24 @@ function DownloadVoiceButton({
     }
   };
 
-  const label = state === "loading" ? "Preparing…" : state === "ready" ? "MP3 ready" : state === "error" ? "Retry MP3" : "Prepare MP3";
+  const label = state === "loading" ? "Preparing…" : state === "ready" ? "MP3 ready" : state === "error" ? "Voice unavailable — retry MP3" : "Prepare MP3";
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <button
+      <Button variant="ghost"
         type="button"
         onClick={() => void prepareDownload()}
         className={cn(
           "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
           persona === "kaleb"
-            ? "border-persona-kaleb/40 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
-            : persona === "irony"
-            ? "border-persona-irony/40 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
-            : "border-persona-vee/40 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+            ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
+            : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
         )}
         aria-label={`Prepare ${persona} voice clip download`}
         title="Prepare a real MP3 file link"
       >
         <Download className="h-3 w-3" />
         {label}
-      </button>
+      </Button>
       {clipUrl && (
         <>
           <a
@@ -1740,10 +1737,8 @@ function DownloadVoiceButton({
             className={cn(
               "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-bold shadow-sm transition-colors",
               persona === "kaleb"
-                ? "border-persona-kaleb/50 bg-white text-persona-kaleb hover:bg-persona-kaleb hover:text-white"
-                : persona === "irony"
-                ? "border-persona-irony/50 bg-white text-persona-irony hover:bg-persona-irony hover:text-white"
-                : "border-persona-vee/50 bg-white text-persona-vee hover:bg-persona-vee hover:text-white",
+                ? "border-persona-kaleb/50 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
+                : "border-persona-irony/50 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
             )}
             aria-label={`Save ${persona} MP3 file`}
             title="Tap to save the MP3 file"
@@ -1754,7 +1749,7 @@ function DownloadVoiceButton({
             href={clipUrl}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 rounded border border-border/70 bg-white px-2 py-1 text-[10px] font-medium text-foreground shadow-sm hover:border-white"
+            className="inline-flex items-center gap-1 rounded border border-border/70 bg-voice-surface px-2 py-1 text-[10px] font-medium text-foreground shadow-sm hover:border-foreground"
             aria-label={`Open ${persona} MP3 file`}
             title="If Save is blocked, open the MP3 and use your browser share/download menu"
           >
@@ -1770,15 +1765,16 @@ function DownloadVoiceButton({
 // can hand each block to the right voice and play them back-to-back.
 function parseRoomBlocks(
   text: string,
-): Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> {
+): Array<{ persona: "kaleb" | "irony"; text: string }> {
   const clean = text.replace(/\r/g, "");
   // Match "**Kaleb:** ..." or "Kaleb: ..." up to the next pillar header or EOF.
   const re = /(?:\*\*)?(Kaleb|Irony|Vee)(?:\*\*)?:\s*([\s\S]*?)(?=(?:\n\s*(?:\*\*)?(?:Kaleb|Irony|Vee)(?:\*\*)?:)|$)/gi;
-  const blocks: Array<{ persona: "kaleb" | "irony" | "vee"; text: string }> = [];
+  const blocks: Array<{ persona: "kaleb" | "irony"; text: string }> = [];
   let match: RegExpExecArray | null;
   while ((match = re.exec(clean)) !== null) {
-    const name = match[1].toLowerCase() as "kaleb" | "irony" | "vee";
+    const name = match[1].toLowerCase();
     const body = match[2].replace(/\*\*/g, "").trim();
+    if (name !== "kaleb" && name !== "irony") continue;
     if (!body || /^\[?PASS\]?\.?$/i.test(body)) continue;
     blocks.push({ persona: name, text: body });
   }
@@ -1795,7 +1791,7 @@ function PlayRoomButton({
   onAutoPlayConsumed?: () => void;
 }) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "fallback" | "error">("idle");
-  const [current, setCurrent] = useState<"kaleb" | "irony" | "vee" | null>(null);
+  const [current, setCurrent] = useState<"kaleb" | "irony" | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
@@ -1827,7 +1823,7 @@ function PlayRoomButton({
     setState("idle");
   };
 
-  const fetchVoiceClip = async (persona: "kaleb" | "irony" | "vee", text: string) => {
+  const fetchVoiceClip = async (persona: "kaleb" | "irony", text: string) => {
     const controller = new AbortController();
     abortControllersRef.current.add(controller);
     try {
@@ -1837,7 +1833,7 @@ function PlayRoomButton({
     }
   };
 
-  const playBlob = (persona: "kaleb" | "irony" | "vee", blob: Blob) =>
+  const playBlob = (persona: "kaleb" | "irony", blob: Blob) =>
     new Promise<void>((resolve, reject) => {
       try {
         const url = URL.createObjectURL(blob);
@@ -1879,6 +1875,7 @@ function PlayRoomButton({
         const clip = nextClip ?? fetchVoiceClip(block.persona, block.text);
         const following = blocks[i + 1];
         nextClip = following ? fetchVoiceClip(following.persona, following.text) : null;
+        if (nextClip) void nextClip.catch(() => undefined);
         const { blob, provider } = await clip;
         setCurrent(block.persona);
         setState(provider === "elevenlabs" ? "playing" : "fallback");
@@ -1931,20 +1928,20 @@ function PlayRoomButton({
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
     state === "fallback" ? "Backup AI voice" :
-    state === "error" ? "Retry Room" :
+    state === "error" ? "Voice unavailable — retry Room" :
     "▶ Play the Room";
 
   return (
-    <button
+    <Button variant="ghost"
       type="button"
       onClick={() => void playAll()}
-      className="inline-flex items-center gap-1 rounded border border-white/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-white opacity-90 transition-opacity hover:opacity-100"
+      className="inline-flex items-center gap-1 rounded border border-foreground/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-foreground transition-opacity hover:opacity-100"
       aria-label={label}
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -1976,8 +1973,8 @@ function AttachmentPreview({
   // an <img src=""> for those (React warns and the browser re-fetches the page).
   if (!url) {
     return (
-      <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-white">
-        📎 {filename ?? "attachment"} <span className="text-white">(kept local; reattach after refresh to play)</span>
+      <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-foreground">
+        📎 {filename ?? "attachment"} <span className="text-foreground">(kept local; reattach after refresh to play)</span>
       </span>
     );
   }
@@ -2001,7 +1998,7 @@ function AttachmentPreview({
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-1.5 text-xs text-white hover:border-border"
+      className="inline-flex items-center gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-1.5 text-xs text-foreground hover:border-border"
     >
       📎 {filename ?? "file"}
     </a>
