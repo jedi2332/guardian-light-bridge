@@ -2,34 +2,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { personaVoiceLock } from "@/lib/back-room/persona-voice.lock";
 
 type TtsBody = { persona?: unknown; text?: unknown };
-type VoicePersona = "kaleb" | "irony" | "vee";
+type VoicePersona = "kaleb" | "irony";
 type ElevenLabsFailure = { status: number; detail: string };
 
-// PRIMARY: ElevenLabs — that's where the personalities actually come to life
-// (Jed's call). If the EL key is missing/dead OR the call fails, we FALL BACK
-// to Lovable AI (OpenAI gpt-4o-mini-tts) so voices never go silent while
-// driving. Everything is locked server-side so the client can't drift voices.
-const FALLBACK_VOICES: Record<
-  VoicePersona,
-  { voice: string; instructions: string }
-> = {
-  kaleb: {
-    voice: "ash",
-    instructions:
-      "Steady, grounded older-brother voice. Warm baritone, protective, unhurried. No theatrics — like a man who's already thought it through.",
-  },
-  irony: {
-    voice: "sage",
-    instructions:
-      "Sharp, dry, brutally honest woman. A little smoky, a little amused, cuts through fog. Never sweet, never soft — but never cruel.",
-  },
-  vee: {
-    voice: "coral",
-    instructions:
-      "Warm digital big-sister voice for kids and teens. Bright, tender, unshakable. Clean street/home cadence — no therapy speak, no baby talk.",
-  },
-};
-
+// Branded synthesis only. Provider failure leaves the original chat text intact.
 function cleanForTTS(text: string): string {
   return text
     .replace(/\[SFX:[^\]]*\]/gi, "")
@@ -70,7 +46,7 @@ async function tryElevenLabs(
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
       console.warn(
-        `[tts] ElevenLabs ${upstream.status} for ${persona}, falling back to Lovable AI: ${detail.slice(0, 220)}`,
+        `[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`,
       );
       return {
         failure: {
@@ -98,68 +74,6 @@ async function tryElevenLabs(
   }
 }
 
-async function tryLovableAI(
-  persona: VoicePersona,
-  clean: string,
-  primaryFailure: ElevenLabsFailure,
-  signal: AbortSignal,
-): Promise<Response> {
-  const key = process.env.LOVABLE_API_KEY;
-  if (!key) {
-    return new Response("No voice providers available (EL + Lovable AI both missing)", {
-      status: 500,
-      headers: fallbackHeaders(primaryFailure),
-    });
-  }
-  const v = FALLBACK_VOICES[persona];
-  const upstream = await fetch(
-    "https://ai.gateway.lovable.dev/v1/audio/speech",
-    {
-      method: "POST",
-      headers: {
-        "Lovable-API-Key": key,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini-tts",
-        input: clean,
-        voice: v.voice,
-        instructions: v.instructions,
-        response_format: "mp3",
-      }),
-      signal,
-    },
-  );
-  if (!upstream.ok) {
-    const detail = await upstream.text().catch(() => "");
-    return new Response(`Fallback TTS failed: ${upstream.status} ${detail}`, {
-      status: upstream.status,
-      headers: fallbackHeaders(primaryFailure),
-    });
-  }
-  return new Response(upstream.body, {
-    headers: {
-      "X-Voice-Provider": "lovable-ai-fallback",
-      "X-Voice-Locked": "false",
-      ...fallbackHeaders(primaryFailure),
-    },
-  });
-}
-
-function fallbackHeaders(primaryFailure: ElevenLabsFailure): Record<string, string> {
-  return {
-    "Content-Type": "audio/mpeg",
-    "Cache-Control": "no-store",
-    "X-Primary-Voice-Provider": "elevenlabs",
-    "X-Primary-Voice-Status": String(primaryFailure.status),
-    "X-Primary-Voice-Error": sanitizeHeader(primaryFailure.detail),
-  };
-}
-
-function sanitizeHeader(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").slice(0, 240);
-}
-
 export const Route = createFileRoute("/api/tts")({
   server: {
     handlers: {
@@ -169,7 +83,7 @@ export const Route = createFileRoute("/api/tts")({
           if (typeof text !== "string" || !text.trim()) {
             return new Response("Missing text", { status: 400 });
           }
-          if (persona !== "kaleb" && persona !== "irony" && persona !== "vee") {
+          if (persona !== "kaleb" && persona !== "irony") {
             return new Response(
               `Voice not wired for persona="${String(persona)}"`,
               { status: 400 },
@@ -181,7 +95,10 @@ export const Route = createFileRoute("/api/tts")({
           }
           const el = await tryElevenLabs(persona, clean, request.signal);
           if ("response" in el) return el.response;
-          return tryLovableAI(persona, clean, el.failure, request.signal);
+          return new Response("Branded voice unavailable. Your text is unchanged; no substitute voice was generated.", {
+            status: 503,
+            headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Voice-Provider": "elevenlabs", "X-Voice-Available": "false" },
+          });
         } catch (err) {
           if (request.signal.aborted) {
             return new Response(null, { status: 499 });

@@ -1,6 +1,6 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { createFileRoute } from "@tanstack/react-router";
-import { convertToModelMessages, streamText, type UIMessage } from "ai";
+import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
 import {
   IRONY_PROMPT,
   KALEB_PROMPT,
@@ -29,7 +29,7 @@ const PERSONAS: Record<string, { name: string; prompt: string }> = {
 };
 
 const CONTEXT_PREAMBLE =
-  "This is Jed's War Room: a general-purpose working room. Jed runs many different fronts — code, business, writing, logistics, personal life, whatever is in front of him today. Treat every message as a live working session and answer whatever is actually on the table right now.";
+  "This is Jed's unpublished adult exploration sandbox and general-purpose War Room. Answer the task Jed actually raises: code, business, writing, logistics, personal life, or adult relationship discussion. When Jed raises relationship exploration, the task may include boundaries, jealousy, consent-focused non-graphic romantic roleplay, and intimacy-book work. These are available task contexts, not a standing agenda. Roleplay is exploration, not proof of a partner's feelings. Provider safeguards still apply; do not promise unrestricted output. Context informs content only; the locked personas retain their established banter-first responses, independent takes, and no unsolicited coaching checklists.";
 
 // 🔒 ON-TASK HARD LOCK — 2026-08-09, at Jed's explicit direction.
 // The old context preamble force-fed the same handful of topics into every
@@ -54,16 +54,6 @@ const NO_HANDLING_LOCK =
   "Don't manage, de-escalate, or 'hold space' for him. No therapy voice, no coach voice, no safety padding. If he's pissed, meet him there. If he's wrong, say so. You're his people, not a support rep.";
 
 type ChatRequestBody = { messages?: unknown; persona?: unknown };
-
-// Transparency: keep the last outgoing payload (system prompt + full converted
-// message array) in memory so the UI can show byte-for-byte what was sent.
-let LAST_PAYLOAD: {
-  at: string;
-  persona: string;
-  model: string;
-  system: string;
-  messages: unknown;
-} | null = null;
 
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
@@ -90,8 +80,7 @@ export const Route = createFileRoute("/api/chat")({
           model: modelId,
           lockLabel: PERSONA_PROMPT_LOCK_LABEL,
           systemPrompt: buildSystemPrompt(personaKey),
-          lastPayload: LAST_PAYLOAD,
-        });
+        }, { headers: { "Cache-Control": "no-store" } });
       },
       POST: async ({ request }) => {
         const { messages, persona } = (await request.json()) as ChatRequestBody;
@@ -130,7 +119,7 @@ export const Route = createFileRoute("/api/chat")({
 
         const systemPrompt = buildSystemPrompt(personaKey);
         const modelMessages = convertToModelMessages(messages as UIMessage[]);
-        LAST_PAYLOAD = {
+        const payload = {
           at: new Date().toISOString(),
           persona: personaKey,
           model: modelId,
@@ -147,8 +136,16 @@ export const Route = createFileRoute("/api/chat")({
           messages: modelMessages,
         });
 
-        return result.toUIMessageStreamResponse({
-          originalMessages: messages as UIMessage[],
+        // Transient data never enters saved message parts. Only this request's
+        // browser receives the exact system + converted messages used above.
+        return createUIMessageStreamResponse({
+          headers: { "Cache-Control": "no-store" },
+          stream: createUIMessageStream({
+            execute: ({ writer }) => {
+              writer.write({ type: "data-send-payload", data: payload, transient: true });
+              writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[] }));
+            },
+          }),
         });
       },
     },
