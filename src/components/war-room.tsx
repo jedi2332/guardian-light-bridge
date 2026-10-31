@@ -1241,8 +1241,8 @@ function SystemPromptViewer({
         </div>
         <div className="border-t border-border/60 px-4 py-2 text-[11px] text-foreground">
           {tab === "system"
-            ? "The entire standing instruction set — nothing else is added behind your back."
-            : "The literal request body from your most recent message: system prompt plus every message role/part, exactly as the model received it."}
+            ? "The app's standing instructions. Provider-level instructions and safeguards are not shown here."
+            : "The exact system prompt and converted messages supplied by this app on your last send, held only in this browser session."}
         </div>
       </div>
     </div>
