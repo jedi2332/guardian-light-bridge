@@ -441,7 +441,8 @@ async function readPersistedMessages(): Promise<UIMessage[]> {
       }
       resolve(Array.isArray(value) ? (value as UIMessage[]) : []);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => { db.close(); reject(request.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
     tx.oncomplete = () => db.close();
   });
 }
@@ -460,6 +461,7 @@ async function writePersistedMessages(messages: UIMessage[]): Promise<void> {
       db.close();
       reject(tx.error);
     };
+    tx.onabort = () => { db.close(); reject(tx.error); };
   });
 }
 
@@ -699,7 +701,7 @@ export function WarRoom() {
   // Each preview/published address is its own browser storage bucket, so the
   // room can look "empty" on one URL and full on another. Export/Import moves
   // the whole conversation (plus who spoke each line) between them.
-  const exportRoom = () => {
+  const exportRoom = (directDownload = false) => {
     if (typeof window === "undefined") return;
     const backup = JSON.stringify(
       {
@@ -716,7 +718,7 @@ export function WarRoom() {
     const payload = `${transcript}\n\n--- MACHINE-READABLE MERGE BACKUP ---\n${backup}`;
     const name = `caleb-war-room-${new Date().toISOString().slice(0, 10)}.txt`;
     const file = new File([payload], name, { type: "text/plain;charset=utf-8" });
-    if (navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
+    if (!directDownload && navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
       void navigator.share({ files: [file], title: name }).catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") return;
         setExportNotice("Sharing unavailable. Tap Download chat instead.");
@@ -800,6 +802,7 @@ export function WarRoom() {
           <div className="flex max-w-full flex-wrap items-center gap-2">
             {saveWarning && <p role="alert" className="w-full text-xs text-foreground">{saveWarning}</p>}
             {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
+            {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
             <Button variant="ghost"
               onClick={() => setVoicesOn((v) => !v)}
               className={cn(
@@ -871,7 +874,7 @@ export function WarRoom() {
               {shared ? "Link copied" : "Share"}
             </Button>
             <Button variant="ghost"
-              onClick={exportRoom}
+              onClick={() => exportRoom()}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Export room"
               title="Save this whole conversation as a file you can load on the other address"

@@ -76,6 +76,11 @@ describe("room preservation", () => {
     const filename = screen.getByRole("textbox", { name: "irony MP3 filename" });
     fireEvent.change(filename, { target: { value: 'My / clip: take.mp3.MP3' } });
     expect(link.getAttribute("download")).toBe("My - clip- take.mp3");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    fireEvent.click(link);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe("My - clip- take.mp3");
+    await screen.findByText(/Download requested: My - clip- take.mp3/);
     fireEvent.change(filename, { target: { value: "... .mp3" } });
     expect(link.getAttribute("download")).toMatch(/^irony-\d{4}-\d{2}-\d{2}T.*\.mp3$/);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -122,6 +127,22 @@ describe("room preservation", () => {
     await screen.findByRole("button", { name: "Voice unavailable — retry" });
     expect(screen.getByText("Saved words for failure check")).toBeTruthy();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("exports a phone chat backup including the draft without clearing history", async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Export room" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-war-room-\d{4}-\d{2}-\d{2}\.txt$/);
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
+    const reader = new FileReader();
+    const result = new Promise<string>((resolve) => { reader.onload = () => resolve(String(reader.result)); });
+    reader.readAsText(blob);
+    const text = await result;
+    expect(text).toContain('"draft": "Preserve this draft"');
+    expect(text).toContain("Vee: historical words preserved");
+    expect(localStorage.getItem("war-room:draft:v1")).toBe("Preserve this draft");
+    expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(2);
   });
   it("holds transient exact send in this room only, with no browser persistence", async () => {
     const { unmount } = render(<WarRoom />);
