@@ -26,7 +26,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
-import { downloadBlob, downloadText } from "@/lib/downloadFile";
+import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
 
 type PersonaKey = "room" | "kaleb" | "irony";
@@ -1686,8 +1686,9 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "ready-local" | "done" | "error">("idle");
   const readyRef = useRef<Blob | null>(null);
+  const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
@@ -1796,13 +1797,13 @@ function DownloadVoiceButton({
 
   const label =
     state === "loading" ? "Making MP3…" :
-    state === "ready" ? "Save MP3" :
+    state === "ready" || state === "ready-local" ? "Save MP3" :
     state === "done" ? "Downloading — save again" :
     state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
     <Button variant="ghost"
       type="button"
-      onClick={() => void download()}
+      onClick={onTap}
       className={cn(
         "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
         persona === "kaleb"
