@@ -13,6 +13,8 @@
 - Keep frozen persona snapshots and expected hashes untouched; shared task context must not replace the established persona behavior, because hashes alone cannot detect wrapper-induced drift.
 - Deliver exact send inspection as transient response data held only in requesting-browser React state, because process-global payloads leak one conversation to other requests.
 - Preserve existing localStorage/IndexedDB names, historical labels and cached clips; reject new Vee speech requests and never synthesize a substitute branded voice, because old material must remain recoverable without new persona drift.
+- Reconcile chat snapshots by message ID without dropping unique messages, retain fuller reply/file parts, and serialize IndexedDB writes; equal counts or final IDs do not establish equivalent history.
+- Route browser exports through src/lib/downloadFile.ts, matching Vocal Pop's attached-anchor request flow; prepare audio before save taps, keep share/open fallbacks, and never claim browser downloads are confirmed or upload private room clips for a public link.
 - Chat goes to the AI provider and speech text to the speech provider; local history is accessible to anyone using the browser profile. Do not claim end-to-end encryption or absolute confidentiality, because the sandbox has provider and device privacy limits.
 - Treat roleplay as exploration, not proof of a partner's feelings; maintain provider safeguards, because simulated responses cannot establish real-world consent or reactions.
 - Do not create auth accounts, enable providers, change managed auth/configuration, edit generated Cloud types, call the Supabase CLI, alter tables, or touch the original backup under the accepted sandbox scope.

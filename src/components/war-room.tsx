@@ -26,6 +26,8 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
+import { downloadBlob, downloadText } from "@/lib/downloadFile";
+import { mergeSavedMessages } from "@/lib/room-recovery";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -111,17 +113,6 @@ function loadMessages(): UIMessage[] {
   } catch {
     return [];
   }
-}
-
-function lastMessageId(messages: UIMessage[]): string | null {
-  return messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
-}
-
-function shouldUsePersistedMessages(stored: UIMessage[], backup: UIMessage[]): boolean {
-  if (stored.length === 0) return false;
-  if (backup.length === 0) return true;
-  if (lastMessageId(stored) === lastMessageId(backup)) return false;
-  return stored.length > backup.length;
 }
 
 function saveDraftNow(value: string) {
@@ -450,7 +441,8 @@ async function readPersistedMessages(): Promise<UIMessage[]> {
       }
       resolve(Array.isArray(value) ? (value as UIMessage[]) : []);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () => { db.close(); reject(request.error); };
+    tx.onabort = () => { db.close(); reject(tx.error); };
     tx.oncomplete = () => db.close();
   });
 }
@@ -469,6 +461,7 @@ async function writePersistedMessages(messages: UIMessage[]): Promise<void> {
       db.close();
       reject(tx.error);
     };
+    tx.onabort = () => { db.close(); reject(tx.error); };
   });
 }
 
@@ -498,6 +491,9 @@ export function WarRoom() {
   const [persona, setPersona] = useState<PersonaKey>(() => loadPersona());
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
+  const [saveWarning, setSaveWarning] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState("");
+  const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -548,6 +544,8 @@ export function WarRoom() {
       if (part.type === "data-send-payload" && isSendPayload(part.data)) setLastPayload(part.data);
     },
   });
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   // Tag each assistant message with the persona active when it arrived, so the
   // voice/download buttons stay visible (and use the right voice) even after
@@ -576,14 +574,13 @@ export function WarRoom() {
 
   useEffect(() => {
     let cancelled = false;
-    const backup = initialRef.current ?? [];
     readPersistedMessages()
       .then((stored) => {
         if (cancelled) return;
-        if (shouldUsePersistedMessages(stored, backup)) setMessages(stored);
+        if (stored.length > 0) setMessages(mergeSavedMessages(stored, messagesRef.current));
       })
       .catch(() => {
-        /* browser storage unavailable */
+        if (!cancelled) setSaveWarning("Full chat recovery unavailable. Export a backup before leaving.");
       })
       .finally(() => {
         if (!cancelled) setPersistenceReady(true);
@@ -622,14 +619,20 @@ export function WarRoom() {
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
   useEffect(() => {
     if (typeof window === "undefined" || !persistenceReady) return;
+    let backupSaved = false;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactMessages(messages)));
+      backupSaved = true;
     } catch {
       /* quota */
     }
-    void writePersistedMessages(messages).catch(() => {
-      /* browser storage unavailable */
-    });
+    // Serialize writes so a slower older snapshot cannot overwrite a newer one.
+    persistQueueRef.current = persistQueueRef.current
+      .then(() => writePersistedMessages(messages))
+      .then(() => setSaveWarning(null))
+      .catch(() => setSaveWarning(backupSaved
+        ? "Chat text saved in this browser. Full backup unavailable; export before leaving."
+        : "Browser storage is full or blocked. Export your chat before leaving."));
   }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -637,7 +640,12 @@ export function WarRoom() {
   useEffect(() => { statusRef.current = status; }, [status]);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const preserveDraft = () => saveDraftNow(textareaRef.current?.value ?? "");
+    const preserveDraft = () => {
+      if (textareaRef.current) saveDraftNow(textareaRef.current.value);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactMessages(messagesRef.current)));
+      } catch { /* Existing history stays intact if storage is unavailable. */ }
+    };
     window.addEventListener("pagehide", preserveDraft);
     window.addEventListener("beforeunload", preserveDraft);
     const onVisibility = () => {
@@ -693,7 +701,7 @@ export function WarRoom() {
   // Each preview/published address is its own browser storage bucket, so the
   // room can look "empty" on one URL and full on another. Export/Import moves
   // the whole conversation (plus who spoke each line) between them.
-  const exportRoom = () => {
+  const exportRoom = (directDownload = false) => {
     if (typeof window === "undefined") return;
     const backup = JSON.stringify(
       {
@@ -701,25 +709,24 @@ export function WarRoom() {
         exportedAt: new Date().toISOString(),
         messages: compactMessages(messages),
         messagePersonas,
+        draft: textareaRef.current?.value ?? loadDraft(),
       },
       null,
       2
     );
     const transcript = formatChatForCopy(messages);
     const payload = `${transcript}\n\n--- MACHINE-READABLE MERGE BACKUP ---\n${backup}`;
-    const blob = new Blob([payload], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `war-room-${new Date().toISOString().slice(0, 10)}.txt`;
-    a.rel = "noopener";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    // Mobile/iframe can silently block the auto-download — leave the link open
-    // so it can always be saved by hand.
-    window.open(url, "_blank");
-    setTimeout(() => URL.revokeObjectURL(url), 120_000);
+    const name = `caleb-war-room-${new Date().toISOString().slice(0, 10)}.txt`;
+    const file = new File([payload], name, { type: "text/plain;charset=utf-8" });
+    if (!directDownload && navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
+      void navigator.share({ files: [file], title: name }).catch((error: unknown) => {
+        if (error instanceof Error && error.name === "AbortError") return;
+        setExportNotice("Sharing unavailable. Tap Download chat instead.");
+      });
+    } else {
+      downloadText(payload, name);
+      setExportNotice(`Download requested: ${name}. Check your phone’s Downloads folder.`);
+    }
   };
 
   const importRoom = async (file: File) => {
@@ -793,6 +800,9 @@ export function WarRoom() {
             </div>
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
+            {saveWarning && <p role="alert" className="w-full text-xs text-foreground">{saveWarning}</p>}
+            {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
+            {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
             <Button variant="ghost"
               onClick={() => setVoicesOn((v) => !v)}
               className={cn(
@@ -864,7 +874,7 @@ export function WarRoom() {
               {shared ? "Link copied" : "Share"}
             </Button>
             <Button variant="ghost"
-              onClick={exportRoom}
+              onClick={() => exportRoom()}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Export room"
               title="Save this whole conversation as a file you can load on the other address"
@@ -1790,6 +1800,12 @@ function DownloadVoiceButton({
           <a
             href={clipUrl}
             download={saveFilename}
+            onClick={(event) => {
+              if (!clipBlob) return;
+              event.preventDefault();
+              downloadBlob(clipBlob, saveFilename);
+              setSaveNotice(`Download requested: ${saveFilename}. Check your phone’s Downloads folder. If nothing appears, use Share / save MP3 or Open audio.`);
+            }}
             className={cn(
               "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
               persona === "kaleb"
