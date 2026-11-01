@@ -1683,157 +1683,45 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [clipUrl, setClipUrl] = useState<string | null>(null);
-  const [clipBlob, setClipBlob] = useState<Blob | null>(null);
-  const [filename, setFilename] = useState("");
-  const [defaultFilename, setDefaultFilename] = useState(`${persona}-voice.mp3`);
-  const [saveNotice, setSaveNotice] = useState("");
-  const [sharing, setSharing] = useState(false);
-  const objectUrlRef = useRef<string | null>(null);
-  // Keep the entire cached clip; only normalize the filename, never the audio.
-  const safeStem = filename.normalize("NFKC")
-    .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, "-")
-    .replace(/(?:\s*\.mp3)+\s*$/i, "")
-    .replace(/^[.\s]+|[.\s]+$/g, "")
-    .slice(0, 120).replace(/[.\s]+$/g, "");
-  const saveFilename = safeStem ? `${safeStem}.mp3` : defaultFilename;
-  const saveFile = useMemo(() => clipBlob
-    ? new File([clipBlob], saveFilename, { type: "audio/mpeg" })
-    : null, [clipBlob, saveFilename]);
-  let canShareFile = false;
-  try {
-    canShareFile = Boolean(saveFile && typeof navigator !== "undefined" &&
-      typeof navigator.share === "function" && navigator.canShare?.({ files: [saveFile] }));
-  } catch { /* File sharing is optional; the direct download remains available. */ }
+  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
-
-  useEffect(() => {
-    return () => {
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-    };
-  }, []);
-
   if (!text) return null;
 
-  const prepareDownload = async () => {
+  // One tap: fetch (or reuse cached) MP3, then save straight to Downloads.
+  const download = async () => {
     if (state === "loading") return;
-    if (clipUrl) return;
     setState("loading");
     try {
       const { blob } = await getVoiceClip(persona, text);
-      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
-      const url = URL.createObjectURL(blob);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-      objectUrlRef.current = url;
-      setClipUrl(url);
-      setClipBlob(blob);
-      setDefaultFilename(`${persona}-${stamp}.mp3`);
-      setFilename(`${persona}-${stamp}.mp3`);
-      setState("ready");
-    } catch (err) {
+      const date = new Date().toISOString().slice(0, 10);
+      const time = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+      const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
+      downloadBlob(mp3, `caleb-${persona}-${date}-${time}.mp3`);
+      setState("done");
+    } catch {
       setState("error");
     }
   };
 
-  const shareFile = () => {
-    if (!saveFile || !canShareFile || sharing) return;
-    setSaveNotice("");
-    setSharing(true);
-    // Invoke synchronously from the final tap: no fetch/await before the share sheet.
-    try {
-      void navigator.share({ files: [saveFile], title: saveFilename })
-        .catch((error: unknown) => {
-          if (error instanceof Error && error.name === "AbortError") return;
-          setSaveNotice("Sharing unavailable. Try Download MP3 or Open audio, then your browser’s save menu.");
-        })
-        .finally(() => setSharing(false));
-    } catch {
-      setSharing(false);
-      setSaveNotice("Sharing unavailable. Try Download MP3 or Open audio, then your browser’s save menu.");
-    }
-  };
-
-  const label = state === "loading" ? "Preparing…" : state === "ready" ? "MP3 ready" : state === "error" ? "Voice unavailable — retry MP3" : "Prepare MP3";
+  const label = state === "loading" ? "Downloading…" : state === "done" ? "Saved — download again" : state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-2">
-      <Button variant="ghost"
-        type="button"
-        onClick={() => void prepareDownload()}
-        className={cn(
-          "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-medium shadow-sm transition-colors",
-          persona === "kaleb"
-            ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
-            : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
-        )}
-        aria-label={`Prepare ${persona} voice clip download`}
-        title="Prepare a real MP3 file link"
-      >
-        <Download className="h-3 w-3" />
-        {label}
-      </Button>
-      {clipUrl && (
-        <>
-          <label className="flex w-full min-w-0 flex-col gap-1 text-xs text-foreground">
-            MP3 filename
-            <input
-              aria-label={`${persona} MP3 filename`}
-              type="text"
-              value={filename}
-              onChange={(event) => { setFilename(event.target.value); setSaveNotice(""); }}
-              maxLength={200}
-              autoComplete="off"
-              className="min-h-12 w-full min-w-0 rounded border border-border bg-background px-3 text-sm text-foreground"
-            />
-          </label>
-          {canShareFile && (
-            <Button variant="outline" type="button" onClick={shareFile} disabled={sharing}
-              className="min-h-12 px-3 text-xs"
-              aria-label={`Share or save ${persona} MP3 file`}>
-              <Download className="h-4 w-4" />
-              {sharing ? "Share sheet open…" : "Share / save MP3"}
-            </Button>
-          )}
-          <a
-            href={clipUrl}
-            download={saveFilename}
-            onClick={(event) => {
-              if (!clipBlob) return;
-              downloadBlob(clipBlob, saveFilename, event.currentTarget);
-              setSaveNotice(`Download requested: ${saveFilename}. Check your phone’s Downloads folder. If nothing appears, use Share / save MP3 or Open audio.`);
-            }}
-            className={cn(
-              "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
-              persona === "kaleb"
-                ? "border-persona-kaleb/50 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
-                : "border-persona-irony/50 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
-            )}
-            aria-label={`Save ${persona} MP3 file`}
-            title="Tap to save the MP3 file"
-          >
-            Download MP3
-          </a>
-          <a
-            href={clipUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-12 items-center gap-1 rounded border border-border bg-background px-3 py-2 text-xs font-medium text-foreground shadow-sm hover:border-foreground"
-            aria-label={`Open ${persona} MP3 file`}
-            title="If Save is blocked, open the MP3 and use your browser share/download menu"
-          >
-            Open audio
-          </a>
-          <span role="status" className="w-full text-xs text-foreground">
-            {saveNotice || (canShareFile
-              ? "Choose a save destination in your phone’s share menu. If needed, try Download MP3 or Open audio."
-              : "If downloading is blocked, tap Open audio and use your browser’s save menu.")}
-          </span>
-        </>
+    <Button variant="ghost"
+      type="button"
+      onClick={() => void download()}
+      className={cn(
+        "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
+        persona === "kaleb"
+          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
+          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
       )}
-    </span>
+      aria-label={`Download ${persona} MP3`}
+    >
+      <Download className="h-3 w-3" />
+      {label}
+    </Button>
   );
 }
 

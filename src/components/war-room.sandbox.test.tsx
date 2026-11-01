@@ -66,57 +66,13 @@ describe("room preservation", () => {
     expect(fetch).not.toHaveBeenCalled();
     window.removeEventListener("war-room:voice-stop", stop);
   });
-  it("prepares a branded MP3 with a persistent save link", async () => {
+  it("downloads a branded MP3 in one tap with a dated filename", async () => {
     vi.mocked(fetch).mockResolvedValue(new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
-    render(<WarRoom />);
-    fireEvent.click(screen.getByRole("button", { name: "Prepare irony voice clip download" }));
-    const link = await screen.findByRole("link", { name: "Save irony MP3 file" });
-    expect(link.getAttribute("download")).toMatch(/^irony-.*\.mp3$/);
-    expect(link.getAttribute("href")).toBe("blob:mock-mp3");
-    const filename = screen.getByRole("textbox", { name: "irony MP3 filename" });
-    fireEvent.change(filename, { target: { value: 'My / clip: take.mp3.MP3' } });
-    expect(link.getAttribute("download")).toBe("My - clip- take.mp3");
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    fireEvent.click(link);
-    expect(click).toHaveBeenCalledTimes(1);
-    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe("My - clip- take.mp3");
-    await screen.findByText(/Download requested: My - clip- take.mp3/);
-    fireEvent.change(filename, { target: { value: "... .mp3" } });
-    expect(link.getAttribute("download")).toMatch(/^irony-\d{4}-\d{2}-\d{2}T.*\.mp3$/);
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-  it("shares the complete named MP3 on phones and keeps download/open fallbacks after rejection", async () => {
-    const bytes = new Uint8Array([73, 68, 51, 0, 255, 1, 128, 2]);
-    const response = new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } });
-    // Response is Node-native in this harness; use a DOM Blob for DOM File/FileReader.
-    vi.spyOn(response, "blob").mockResolvedValue(new Blob([bytes], { type: "audio/mpeg" }));
-    vi.mocked(fetch).mockResolvedValue(response);
-    const share = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
-    const canShare = vi.fn().mockReturnValue(true);
-    vi.stubGlobal("navigator", Object.create(navigator, {
-      share: { configurable: true, value: share },
-      canShare: { configurable: true, value: canShare },
-    }));
-    localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "phone-mp3", role: "assistant", parts: [{ type: "text", text: "Unique phone download test" }] }]));
-    localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "phone-mp3": "irony" }));
     render(<WarRoom />);
-    expect(share).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Prepare irony voice clip download" }));
-    const button = await screen.findByRole("button", { name: "Share or save irony MP3 file" });
-    fireEvent.change(screen.getByRole("textbox", { name: "irony MP3 filename" }), { target: { value: "Phone clip.mp3.mp3" } });
-    fireEvent.click(button);
-    expect(share).toHaveBeenCalledTimes(1);
-    const file = share.mock.calls[0][0].files[0] as File;
-    expect(file.name).toBe("Phone clip.mp3");
-    expect(file.type).toBe("audio/mpeg");
-    expect(file.size).toBe(bytes.length);
-    const reader = new FileReader();
-    const read = new Promise<ArrayBuffer>((resolve) => { reader.onload = () => resolve(reader.result as ArrayBuffer); });
-    reader.readAsArrayBuffer(file);
-    expect(new Uint8Array(await read)).toEqual(bytes);
-    await screen.findByText(/Sharing unavailable/);
-    expect(screen.getByRole("link", { name: "Save irony MP3 file" }).getAttribute("download")).toBe("Phone clip.mp3");
-    expect(screen.getByRole("link", { name: "Open irony MP3 file" }).getAttribute("href")).toBe("blob:mock-mp3");
+    fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("retains text after unavailable voice and never requests another provider", async () => {
