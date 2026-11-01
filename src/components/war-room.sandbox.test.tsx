@@ -66,14 +66,34 @@ describe("room preservation", () => {
     expect(fetch).not.toHaveBeenCalled();
     window.removeEventListener("war-room:voice-stop", stop);
   });
-  it("downloads a branded MP3 in one tap with a dated filename", async () => {
-    vi.mocked(fetch).mockResolvedValue(new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
+  const mp3AndLink = () => vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.startsWith("/api/clip-link")) {
+      const name = new URL(url, "http://x").searchParams.get("name");
+      return new Response(JSON.stringify({ url: "https://storage.example/signed.mp3", filename: name }), { headers: { "Content-Type": "application/json" } });
+    }
+    return new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } });
+  });
+  it("downloads a branded MP3 in one tap through a real private save link with a dated filename", async () => {
+    mp3AndLink();
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     render(<WarRoom />);
     fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    const anchor = click.mock.instances[0] as HTMLAnchorElement;
+    expect(anchor.href).toBe("https://storage.example/signed.mp3");
+    expect(anchor.download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(["/api/tts", expect.stringMatching(/^\/api\/clip-link\?name=caleb-irony-/)]);
+  });
+  it("falls back to the in-page save when the save link is unavailable", async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => String(input).startsWith("/api/clip-link")
+      ? new Response("Save link unavailable", { status: 503 })
+      : new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect((click.mock.instances[0] as HTMLAnchorElement).href).toBe("blob:mock-mp3");
   });
   it("offers a fresh-tap Save MP3 when making the clip is slow, then saves without refetching", async () => {
     localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "slow-irony", role: "assistant", parts: [{ type: "text", text: "Fresh words never voiced before" }] }]));
@@ -81,10 +101,9 @@ describe("room preservation", () => {
     const realNow = Date.now.bind(Date);
     let offset = 0;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
-    vi.mocked(fetch).mockImplementation(async () => {
-      offset = 6000;
-      return new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } });
-    });
+    mp3AndLink();
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => { offset = 6000; return base(input, init); });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     render(<WarRoom />);
     fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
@@ -92,8 +111,9 @@ describe("room preservation", () => {
     expect(click).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
     expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).href).toBe("https://storage.example/signed.mp3");
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     nowSpy.mockRestore();
   });
   it("retains text after unavailable voice and never requests another provider", async () => {

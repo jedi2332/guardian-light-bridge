@@ -26,7 +26,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
-import { downloadBlob, downloadText } from "@/lib/downloadFile";
+import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
 
 type PersonaKey = "room" | "kaleb" | "irony";
@@ -1686,8 +1686,9 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "ready-local" | "done" | "error">("idle");
   const readyRef = useRef<Blob | null>(null);
+  const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
@@ -1723,48 +1724,86 @@ function DownloadVoiceButton({
 
   if (!text) return null;
 
-  const save = (blob: Blob) => {
+  const fileName = () => {
     const date = new Date().toISOString().slice(0, 10);
     const time = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
-    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
-    downloadBlob(mp3, `caleb-${persona}-${date}-${time}.mp3`);
+    return `caleb-${persona}-${date}-${time}.mp3`;
   };
+
+  const saveBlobDirect = (blob: Blob) => {
+    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
+    downloadBlob(mp3, fileName());
+  };
+
+  // Vocal Pop flow: a real private https link the phone's download manager can take.
+  const makeLink = async (blob: Blob) => {
+    const name = fileName();
+    const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/mpeg" },
+      body: blob,
+    });
+    if (!res.ok) throw new Error("link");
+    const data = (await res.json()) as { url: string; filename: string };
+    linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
+    return linkRef.current;
+  };
+
+  const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
 
   const download = async () => {
     if (state === "loading") return;
-    // Clip already made: save synchronously inside the tap.
-    if (readyRef.current) {
-      save(readyRef.current);
+    // Link already made: hand it to the phone inside this tap.
+    if (linkFresh()) {
+      downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
       setState("done");
       return;
     }
     setState("loading");
     const tappedAt = Date.now();
     try {
-      const { blob } = await getVoiceClip(persona, text);
+      const blob = readyRef.current ?? (await getVoiceClip(persona, text)).blob;
       readyRef.current = blob;
-      // Phones honor a save for ~5s after the tap. If the clip came back fast,
-      // save now; otherwise show "Save MP3" so the save rides a fresh tap.
-      if (Date.now() - tappedAt < 3500) {
-        save(blob);
-        setState("done");
-      } else {
-        setState("ready");
+      try {
+        const link = await makeLink(blob);
+        if (Date.now() - tappedAt < 3500) {
+          downloadFromUrl(link.url, link.filename);
+          setState("done");
+        } else {
+          setState("ready");
+        }
+      } catch {
+        // Save link unavailable: fall back to the in-page save.
+        if (Date.now() - tappedAt < 3500) {
+          saveBlobDirect(blob);
+          setState("done");
+        } else {
+          setState("ready-local");
+        }
       }
     } catch {
       setState("error");
     }
   };
 
+  const onTap = () => {
+    if (state === "ready-local" && readyRef.current) {
+      saveBlobDirect(readyRef.current);
+      setState("done");
+      return;
+    }
+    void download();
+  };
+
   const label =
     state === "loading" ? "Making MP3…" :
-    state === "ready" ? "Save MP3" :
+    state === "ready" || state === "ready-local" ? "Save MP3" :
     state === "done" ? "Downloading — save again" :
     state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
     <Button variant="ghost"
       type="button"
-      onClick={() => void download()}
+      onClick={onTap}
       className={cn(
         "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
         persona === "kaleb"
