@@ -219,6 +219,9 @@ async function readCachedVoiceClip(key: string): Promise<CachedVoiceClip | null>
 
 async function writeCachedVoiceClip(key: string, clip: CachedVoiceClip): Promise<void> {
   rememberVoiceClip(key, clip);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("war-room:voice-cached", { detail: key }));
+  }
   if (typeof window === "undefined" || !("indexedDB" in window)) return;
   try {
     const db = await openPersistenceDb();
