@@ -75,6 +75,25 @@ describe("room preservation", () => {
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+  it("offers a fresh-tap Save MP3 when making the clip is slow, then saves without refetching", async () => {
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
+    vi.mocked(fetch).mockImplementation(async () => {
+      offset = 6000;
+      return new Response("ID3mock", { headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" } });
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
+    await screen.findByText("Save MP3");
+    expect(click).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-irony-\d{4}-\d{2}-\d{2}-\d{6}\.mp3$/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    nowSpy.mockRestore();
+  });
   it("retains text after unavailable voice and never requests another provider", async () => {
     localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "old-irony", role: "assistant", parts: [{ type: "text", text: "Saved words for failure check" }] }]));
     vi.mocked(fetch).mockResolvedValue(new Response("Branded voice unavailable", { status: 503 }));

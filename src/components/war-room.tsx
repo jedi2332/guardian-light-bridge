@@ -1739,12 +1739,18 @@ function DownloadVoiceButton({
       return;
     }
     setState("loading");
+    const tappedAt = Date.now();
     try {
       const { blob } = await getVoiceClip(persona, text);
       readyRef.current = blob;
-      // Making the clip took a while, so the phone may refuse this save.
-      // Show a one-tap "Save MP3" that is guaranteed to be a fresh tap.
-      setState("ready");
+      // Phones honor a save for ~5s after the tap. If the clip came back fast,
+      // save now; otherwise show "Save MP3" so the save rides a fresh tap.
+      if (Date.now() - tappedAt < 3500) {
+        save(blob);
+        setState("done");
+      } else {
+        setState("ready");
+      }
     } catch {
       setState("error");
     }
