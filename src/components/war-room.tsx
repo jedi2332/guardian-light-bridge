@@ -219,6 +219,9 @@ async function readCachedVoiceClip(key: string): Promise<CachedVoiceClip | null>
 
 async function writeCachedVoiceClip(key: string, clip: CachedVoiceClip): Promise<void> {
   rememberVoiceClip(key, clip);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("war-room:voice-cached", { detail: key }));
+  }
   if (typeof window === "undefined" || !("indexedDB" in window)) return;
   try {
     const db = await openPersistenceDb();
@@ -1683,30 +1686,81 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "ready" | "done" | "error">("idle");
+  const readyRef = useRef<Blob | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
+
+  // Phones only allow a download right after a real tap. Waiting on the voice
+  // service can take longer than that window, so keep any already-made clip
+  // ready in memory; then the tap saves instantly.
+  useEffect(() => {
+    if (!text) return;
+    let cancelled = false;
+    let myKey: string | null = null;
+    const load = async () => {
+      const clean = cleanVoiceText(text);
+      if (!clean) return;
+      myKey = await voiceCacheKey(persona, clean);
+      const cached = await readCachedVoiceClip(myKey);
+      if (!cancelled && cached?.provider === "elevenlabs") {
+        readyRef.current = cached.blob;
+        setState((s) => (s === "idle" ? "ready" : s));
+      }
+    };
+    void load();
+    const onCached = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === myKey) void load();
+    };
+    window.addEventListener("war-room:voice-cached", onCached);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("war-room:voice-cached", onCached);
+    };
+  }, [persona, text]);
+
   if (!text) return null;
 
-  // One tap: fetch (or reuse cached) MP3, then save straight to Downloads.
+  const save = (blob: Blob) => {
+    const date = new Date().toISOString().slice(0, 10);
+    const time = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
+    downloadBlob(mp3, `caleb-${persona}-${date}-${time}.mp3`);
+  };
+
   const download = async () => {
     if (state === "loading") return;
+    // Clip already made: save synchronously inside the tap.
+    if (readyRef.current) {
+      save(readyRef.current);
+      setState("done");
+      return;
+    }
     setState("loading");
+    const tappedAt = Date.now();
     try {
       const { blob } = await getVoiceClip(persona, text);
-      const date = new Date().toISOString().slice(0, 10);
-      const time = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
-      const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
-      downloadBlob(mp3, `caleb-${persona}-${date}-${time}.mp3`);
-      setState("done");
+      readyRef.current = blob;
+      // Phones honor a save for ~5s after the tap. If the clip came back fast,
+      // save now; otherwise show "Save MP3" so the save rides a fresh tap.
+      if (Date.now() - tappedAt < 3500) {
+        save(blob);
+        setState("done");
+      } else {
+        setState("ready");
+      }
     } catch {
       setState("error");
     }
   };
 
-  const label = state === "loading" ? "Downloading…" : state === "done" ? "Saved — download again" : state === "error" ? "Voice unavailable — retry" : "Download MP3";
+  const label =
+    state === "loading" ? "Making MP3…" :
+    state === "ready" ? "Save MP3" :
+    state === "done" ? "Downloading — save again" :
+    state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
     <Button variant="ghost"
       type="button"
