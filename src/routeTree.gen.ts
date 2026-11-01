@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as Char91indexChar93RouteImport } from './routes/[index]'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiClipLinkRouteImport } from './routes/api/clip-link'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 
 const Char91indexChar93Route = Char91indexChar93RouteImport.update({
@@ -29,6 +30,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiClipLinkRoute = ApiClipLinkRouteImport.update({
+  id: '/api/clip-link',
+  path: '/api/clip-link',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTtsRoute = ApiTtsRouteImport.update({
   id: '/api/tts',
   path: '/api/tts',
@@ -39,12 +45,14 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/index': typeof Char91indexChar93Route
   '/api/chat': typeof ApiChatRoute
+  '/api/clip-link': typeof ApiClipLinkRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/index': typeof Char91indexChar93Route
   '/api/chat': typeof ApiChatRoute
+  '/api/clip-link': typeof ApiClipLinkRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRoutesById {
@@ -52,20 +60,22 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/index': typeof Char91indexChar93Route
   '/api/chat': typeof ApiChatRoute
+  '/api/clip-link': typeof ApiClipLinkRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/index' | '/api/chat' | '/api/tts'
+  fullPaths: '/' | '/index' | '/api/chat' | '/api/clip-link' | '/api/tts'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/index' | '/api/chat' | '/api/tts'
-  id: '__root__' | '/' | '/index' | '/api/chat' | '/api/tts'
+  to: '/' | '/index' | '/api/chat' | '/api/clip-link' | '/api/tts'
+  id: '__root__' | '/' | '/index' | '/api/chat' | '/api/clip-link' | '/api/tts'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   Char91indexChar93Route: typeof Char91indexChar93Route
   ApiChatRoute: typeof ApiChatRoute
+  ApiClipLinkRoute: typeof ApiClipLinkRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
 
@@ -92,6 +102,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/clip-link': {
+      id: '/api/clip-link'
+      path: '/api/clip-link'
+      fullPath: '/api/clip-link'
+      preLoaderRoute: typeof ApiClipLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/tts': {
       id: '/api/tts'
       path: '/api/tts'
@@ -106,6 +123,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   Char91indexChar93Route: Char91indexChar93Route,
   ApiChatRoute: ApiChatRoute,
+  ApiClipLinkRoute: ApiClipLinkRoute,
   ApiTtsRoute: ApiTtsRoute,
 }
 export const routeTree = rootRouteImport

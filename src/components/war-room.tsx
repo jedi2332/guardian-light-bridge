@@ -1723,37 +1723,75 @@ function DownloadVoiceButton({
 
   if (!text) return null;
 
-  const save = (blob: Blob) => {
+  const fileName = () => {
     const date = new Date().toISOString().slice(0, 10);
     const time = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
-    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
-    downloadBlob(mp3, `caleb-${persona}-${date}-${time}.mp3`);
+    return `caleb-${persona}-${date}-${time}.mp3`;
   };
+
+  const saveBlobDirect = (blob: Blob) => {
+    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
+    downloadBlob(mp3, fileName());
+  };
+
+  // Vocal Pop flow: a real private https link the phone's download manager can take.
+  const makeLink = async (blob: Blob) => {
+    const name = fileName();
+    const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/mpeg" },
+      body: blob,
+    });
+    if (!res.ok) throw new Error("link");
+    const data = (await res.json()) as { url: string; filename: string };
+    linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
+    return linkRef.current;
+  };
+
+  const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
 
   const download = async () => {
     if (state === "loading") return;
-    // Clip already made: save synchronously inside the tap.
-    if (readyRef.current) {
-      save(readyRef.current);
+    // Link already made: hand it to the phone inside this tap.
+    if (linkFresh()) {
+      downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
       setState("done");
       return;
     }
     setState("loading");
     const tappedAt = Date.now();
     try {
-      const { blob } = await getVoiceClip(persona, text);
+      const blob = readyRef.current ?? (await getVoiceClip(persona, text)).blob;
       readyRef.current = blob;
-      // Phones honor a save for ~5s after the tap. If the clip came back fast,
-      // save now; otherwise show "Save MP3" so the save rides a fresh tap.
-      if (Date.now() - tappedAt < 3500) {
-        save(blob);
-        setState("done");
-      } else {
-        setState("ready");
+      try {
+        const link = await makeLink(blob);
+        if (Date.now() - tappedAt < 3500) {
+          downloadFromUrl(link.url, link.filename);
+          setState("done");
+        } else {
+          setState("ready");
+        }
+      } catch {
+        // Save link unavailable: fall back to the in-page save.
+        if (Date.now() - tappedAt < 3500) {
+          saveBlobDirect(blob);
+          setState("done");
+        } else {
+          setState("ready-local");
+        }
       }
     } catch {
       setState("error");
     }
+  };
+
+  const onTap = () => {
+    if (state === "ready-local" && readyRef.current) {
+      saveBlobDirect(readyRef.current);
+      setState("done");
+      return;
+    }
+    void download();
   };
 
   const label =
