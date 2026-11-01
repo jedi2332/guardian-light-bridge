@@ -1802,8 +1802,7 @@ function DownloadVoiceButton({
             download={saveFilename}
             onClick={(event) => {
               if (!clipBlob) return;
-              event.preventDefault();
-              downloadBlob(clipBlob, saveFilename);
+              downloadBlob(clipBlob, saveFilename, event.currentTarget);
               setSaveNotice(`Download requested: ${saveFilename}. Check your phone’s Downloads folder. If nothing appears, use Share / save MP3 or Open audio.`);
             }}
             className={cn(
