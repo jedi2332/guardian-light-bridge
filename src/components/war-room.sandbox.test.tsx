@@ -76,6 +76,7 @@ describe("room preservation", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
   it("offers a fresh-tap Save MP3 when making the clip is slow, then saves without refetching", async () => {
+    localStorage.setItem("war-room:messages:v1", JSON.stringify([{ id: "slow-irony", role: "assistant", parts: [{ type: "text", text: "Fresh words never voiced before" }] }]));
     const realNow = Date.now.bind(Date);
     let offset = 0;
     const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + offset);
