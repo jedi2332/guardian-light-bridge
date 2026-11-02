@@ -106,3 +106,13 @@ Format:
   BEHAVIOR ONLY (no opening questions, no handling/therapy voice) and never
   voice, tone, identity, or length. Do not re-add a length lock. — Jed +
   Lovable agent.
+
+
+- **2026-11-02** — `src/lib/ai-gateway.server.ts`,
+  `src/routes/api/chat.ts`, `persona-hard-lock.ts` — Replaced the Lovable
+  model gateway and Gemini model pin with a configurable, loopback-only
+  self-hosted OpenAI-compatible model endpoint. Kaleb and Irony's frozen
+  prompt text and hashes remain unchanged; model selection is now supplied
+  by server configuration. No live deployment was changed. — Jed authorized
+  moving Phoenix Bridge to a model hosted on his server; implemented by Codex
+  in the `phoenix-bridge/self-hosted-model` branch.
