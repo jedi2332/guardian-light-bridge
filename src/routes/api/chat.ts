@@ -1,4 +1,7 @@
-import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
+import {
+  configuredLocalModelId,
+  createSelfHostedAgentProvider,
+} from "@/lib/ai-gateway.server";
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
 import {
@@ -7,8 +10,7 @@ import {
   PERSONA_PROMPT_LOCK_LABEL,
 } from "@/lib/back-room/persona-prompts";
 import {
-  assertPersonaLock,
-  lockedModelFor,
+  assertPersonaPromptLock,
   PersonaLockViolation,
 } from "@/lib/back-room/persona-hard-lock";
 
@@ -70,10 +72,7 @@ export const Route = createFileRoute("/api/chat")({
         const url = new URL(request.url);
         const raw = url.searchParams.get("persona") ?? "room";
         const personaKey = raw in PERSONAS ? raw : "room";
-        const modelId =
-          personaKey === "kaleb" || personaKey === "irony"
-            ? lockedModelFor(personaKey as "kaleb" | "irony")
-            : "google/gemini-3-flash-preview";
+        const modelId = configuredLocalModelId() ?? "not configured";
         return Response.json({
           persona: personaKey,
           personaName: PERSONAS[personaKey].name,
@@ -87,25 +86,20 @@ export const Route = createFileRoute("/api/chat")({
         if (!Array.isArray(messages)) {
           return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
-        const key = process.env.LOVABLE_API_KEY;
-        if (!key) {
-          return new Response("Missing LOVABLE_API_KEY", { status: 500, headers: { "Cache-Control": "no-store" } });
-        }
         const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
-        // persona prompt is composed by buildSystemPrompt below
+        // Persona prompt is composed by buildSystemPrompt below.
+        const modelId = configuredLocalModelId();
+        if (!modelId) {
+          return new Response("Missing PHOENIX_MODEL_ID", { status: 503, headers: { "Cache-Control": "no-store" } });
+        }
 
-        // Hard-lock: for Kaleb/Irony solo, assert model + prompt hash match the
-        // frozen 2026-07-02 lock before touching the gateway. Any drift throws
-        // PersonaLockViolation instead of silently re-tuning the voice.
-        const modelId =
-          personaKey === "kaleb" || personaKey === "irony"
-            ? lockedModelFor(personaKey)
-            : "google/gemini-3-flash-preview";
+        // Hard-lock: keep Kaleb and Irony's frozen prompt text unchanged before
+        // sending this turn to the locally hosted model.
         try {
           if (personaKey === "kaleb") {
-            await assertPersonaLock({ persona: "kaleb", modelId, basePrompt: KALEB_PROMPT });
+            await assertPersonaPromptLock({ persona: "kaleb", basePrompt: KALEB_PROMPT });
           } else if (personaKey === "irony") {
-            await assertPersonaLock({ persona: "irony", modelId, basePrompt: IRONY_PROMPT });
+            await assertPersonaPromptLock({ persona: "irony", basePrompt: IRONY_PROMPT });
           }
         } catch (e) {
           if (e instanceof PersonaLockViolation) {
@@ -114,8 +108,8 @@ export const Route = createFileRoute("/api/chat")({
           throw e;
         }
 
-        const gateway = createLovableAiGatewayProvider(key);
-        const model = gateway(modelId);
+        const provider = createSelfHostedAgentProvider();
+        const model = provider(modelId);
 
         const systemPrompt = buildSystemPrompt(personaKey);
         const modelMessages = convertToModelMessages(messages as UIMessage[]);
