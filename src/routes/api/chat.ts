@@ -1,6 +1,7 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { createFileRoute } from "@tanstack/react-router";
-import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
+import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, validateUIMessages } from "ai";
+import { chatBodySchema, chatPersonaSchema, readJsonBody, requestFailure } from "@/lib/request-security";
 import {
   IRONY_PROMPT,
   KALEB_PROMPT,
@@ -53,8 +54,6 @@ const NO_INTERROGATION_LOCK =
 const NO_HANDLING_LOCK =
   "Don't manage, de-escalate, or 'hold space' for him. No therapy voice, no coach voice, no safety padding. If he's pissed, meet him there. If he's wrong, say so. You're his people, not a support rep.";
 
-type ChatRequestBody = { messages?: unknown; persona?: unknown };
-
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
 function buildSystemPrompt(personaKey: string) {
@@ -69,7 +68,9 @@ export const Route = createFileRoute("/api/chat")({
         // Transparency endpoint: returns the exact system prompt for a persona.
         const url = new URL(request.url);
         const raw = url.searchParams.get("persona") ?? "room";
-        const personaKey = raw in PERSONAS ? raw : "room";
+        const parsed = chatPersonaSchema.safeParse(raw);
+        if (!parsed.success) return new Response("Invalid persona", { status: 400, headers: { "Cache-Control": "no-store" } });
+        const personaKey = parsed.data;
         const modelId =
           personaKey === "kaleb" || personaKey === "irony"
             ? lockedModelFor(personaKey as "kaleb" | "irony")
@@ -83,15 +84,16 @@ export const Route = createFileRoute("/api/chat")({
         }, { headers: { "Cache-Control": "no-store" } });
       },
       POST: async ({ request }) => {
-        const { messages, persona } = (await request.json()) as ChatRequestBody;
-        if (!Array.isArray(messages)) {
-          return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
-        }
+        try {
+        const parsed = chatBodySchema.safeParse(await readJsonBody(request, 24 * 1024 * 1024));
+        if (!parsed.success) return new Response("Invalid or oversized chat input", { status: 400, headers: { "Cache-Control": "no-store" } });
+        const { persona } = parsed.data;
+        const messages = await validateUIMessages({ messages: parsed.data.messages });
         const key = process.env.LOVABLE_API_KEY;
         if (!key) {
           return new Response("Missing LOVABLE_API_KEY", { status: 500, headers: { "Cache-Control": "no-store" } });
         }
-        const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
+        const personaKey = persona;
         // persona prompt is composed by buildSystemPrompt below
 
         // Hard-lock: for Kaleb/Irony solo, assert model + prompt hash match the
@@ -118,7 +120,7 @@ export const Route = createFileRoute("/api/chat")({
         const model = gateway(modelId);
 
         const systemPrompt = buildSystemPrompt(personaKey);
-        const modelMessages = convertToModelMessages(messages as UIMessage[]);
+        const modelMessages = convertToModelMessages(messages);
         const payload = {
           at: new Date().toISOString(),
           persona: personaKey,
@@ -131,6 +133,7 @@ export const Route = createFileRoute("/api/chat")({
           model,
           // SDK defaults may log raw provider errors; emit no content diagnostics.
           onError: () => {},
+          experimental_telemetry: { isEnabled: false, recordInputs: false, recordOutputs: false },
           // Persona voice FIRST, guardrails last and short. When the wrappers
           // led, the model treated them as the personality and Kaleb/Irony
           // came out flat and interrogative. Do not re-stack text above this.
@@ -146,10 +149,13 @@ export const Route = createFileRoute("/api/chat")({
             onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
               writer.write({ type: "data-send-payload", data: payload, transient: true });
-              writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
+              writer.merge(result.toUIMessageStream({ originalMessages: messages, onError: () => "Chat unavailable. Your saved text is unchanged." }));
             },
           }),
         });
+        } catch (error) {
+          return requestFailure(error, "Chat request could not be processed. Your saved text is unchanged.");
+        }
       },
     },
   },

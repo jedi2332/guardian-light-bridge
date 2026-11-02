@@ -1,4 +1,5 @@
 import { renderErrorPage } from "./lib/error-page";
+import { requireSameOrigin, requestFailure, secureResponse } from "./lib/request-security";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -43,22 +44,25 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const isApi = new URL(request.url).pathname.startsWith("/api/");
+    if (request.method === "POST") {
+      try {
+        requireSameOrigin(request);
+      } catch (error) {
+        return secureResponse(requestFailure(error, "Request rejected"), isApi);
+      }
+    }
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       const normalized = await normalizeCatastrophicSsrResponse(response);
-      if (new URL(request.url).pathname.startsWith("/api/")) {
-        const headers = new Headers(normalized.headers);
-        headers.set("Cache-Control", "no-store");
-        return new Response(normalized.body, { status: normalized.status, statusText: normalized.statusText, headers });
-      }
-      return normalized;
+      return secureResponse(normalized, isApi);
     } catch {
       console.error("[room] Server request failed; content omitted.");
-      return new Response(renderErrorPage(), {
+      return secureResponse(new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
-      });
+      }), isApi);
     }
   },
 };
