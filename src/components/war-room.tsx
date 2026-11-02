@@ -1686,43 +1686,36 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "ready" | "ready-local" | "done" | "error">("idle");
+  // Mirrors Vocal Pop: the MP3 and its private save link are ready BEFORE the
+  // tap, so the tap hands the link to the phone instantly (no waiting inside
+  // the tap — phones silently drop downloads that start after a network wait).
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
   const readyRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
+  const preparingRef = useRef(false);
+  const [visible, setVisible] = useState(false);
+  const rootRef = useRef<HTMLButtonElement | null>(null);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
 
-  // Phones only allow a download right after a real tap. Waiting on the voice
-  // service can take longer than that window, so keep any already-made clip
-  // ready in memory; then the tap saves instantly.
+  // Only prepare links for replies that are on screen.
   useEffect(() => {
-    if (!text) return;
-    let cancelled = false;
-    let myKey: string | null = null;
-    const load = async () => {
-      const clean = cleanVoiceText(text);
-      if (!clean) return;
-      myKey = await voiceCacheKey(persona, clean);
-      const cached = await readCachedVoiceClip(myKey);
-      if (!cancelled && cached?.provider === "elevenlabs") {
-        readyRef.current = cached.blob;
-        setState((s) => (s === "idle" ? "ready" : s));
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        setVisible(true);
+        io.disconnect();
       }
-    };
-    void load();
-    const onCached = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === myKey) void load();
-    };
-    window.addEventListener("war-room:voice-cached", onCached);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("war-room:voice-cached", onCached);
-    };
-  }, [persona, text]);
-
-  if (!text) return null;
+    }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const fileName = () => {
     const date = new Date().toISOString().slice(0, 10);
@@ -1730,78 +1723,102 @@ function DownloadVoiceButton({
     return `caleb-${persona}-${date}-${time}.mp3`;
   };
 
-  const saveBlobDirect = (blob: Blob) => {
-    const mp3 = blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" });
-    downloadBlob(mp3, fileName());
-  };
-
-  // Vocal Pop flow: a real private https link the phone's download manager can take.
-  const makeLink = async (blob: Blob) => {
-    const name = fileName();
-    const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
-      method: "POST",
-      headers: { "Content-Type": "audio/mpeg" },
-      body: blob,
-    });
-    if (!res.ok) throw new Error("link");
-    const data = (await res.json()) as { url: string; filename: string };
-    linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
-    return linkRef.current;
-  };
-
   const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
 
-  const download = async () => {
-    if (state === "loading") return;
-    // Link already made: hand it to the phone inside this tap.
+  // Upload the already-made clip privately and get a short signed link.
+  const prepareLink = async (blob: Blob) => {
+    if (preparingRef.current) return;
+    preparingRef.current = true;
+    setState((s) => (s === "done" ? s : "preparing"));
+    try {
+      const name = fileName();
+      const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/mpeg" },
+        body: blob,
+      });
+      if (!res.ok) throw new Error("link");
+      const data = (await res.json()) as { url: string; filename: string };
+      linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
+    } catch {
+      linkRef.current = null; // in-page save stays available as the fallback
+    } finally {
+      preparingRef.current = false;
+      setState((s) => (s === "done" ? s : "ready"));
+    }
+  };
+
+  // Clip already made (heard before / autoplayed): get it ready for one tap.
+  useEffect(() => {
+    if (!text || !visible) return;
+    let cancelled = false;
+    let myKey: string | null = null;
+    const load = async () => {
+      const clean = cleanVoiceText(text);
+      if (!clean) return;
+      myKey = await voiceCacheKey(persona, clean);
+      const cached = await readCachedVoiceClip(myKey);
+      if (cancelled || cached?.provider !== "elevenlabs") return;
+      readyRef.current = cached.blob;
+      if (!linkFresh()) void prepareLink(cached.blob);
+    };
+    void load();
+    const onCached = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === myKey) void load();
+    };
+    window.addEventListener("war-room:voice-cached", onCached);
+    // Signed links last 5 minutes; refresh before they expire.
+    const refresh = setInterval(() => {
+      if (readyRef.current && !linkFresh()) void prepareLink(readyRef.current);
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("war-room:voice-cached", onCached);
+      clearInterval(refresh);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persona, text, visible]);
+
+  if (!text) return null;
+
+  // Runs synchronously inside the tap — nothing awaited before the handoff.
+  const saveNow = () => {
     if (linkFresh()) {
       downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
-      setState("done");
-      return;
+    } else {
+      const blob = readyRef.current!;
+      downloadBlob(blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" }), fileName());
+      void prepareLink(blob);
     }
-    setState("loading");
-    const tappedAt = Date.now();
-    try {
-      const blob = readyRef.current ?? (await getVoiceClip(persona, text)).blob;
-      readyRef.current = blob;
-      try {
-        const link = await makeLink(blob);
-        if (Date.now() - tappedAt < 3500) {
-          downloadFromUrl(link.url, link.filename);
-          setState("done");
-        } else {
-          setState("ready");
-        }
-      } catch {
-        // Save link unavailable: fall back to the in-page save.
-        if (Date.now() - tappedAt < 3500) {
-          saveBlobDirect(blob);
-          setState("done");
-        } else {
-          setState("ready-local");
-        }
-      }
-    } catch {
-      setState("error");
-    }
+    setState("done");
   };
 
   const onTap = () => {
-    if (state === "ready-local" && readyRef.current) {
-      saveBlobDirect(readyRef.current);
-      setState("done");
+    if (state === "making" || state === "preparing") return;
+    if (readyRef.current) {
+      saveNow();
       return;
     }
-    void download();
+    // Never-voiced reply: make the clip first (uses voice credits), then the
+    // button becomes Save MP3 for a fresh tap.
+    setState("making");
+    void getVoiceClip(persona, text)
+      .then(({ blob }) => {
+        readyRef.current = blob;
+        return prepareLink(blob);
+      })
+      .catch(() => setState("error"));
   };
 
   const label =
-    state === "loading" ? "Making MP3…" :
-    state === "ready" || state === "ready-local" ? "Save MP3" :
+    state === "making" ? "Making MP3…" :
+    state === "preparing" ? "Getting MP3 ready…" :
+    state === "ready" ? "Save MP3" :
     state === "done" ? "Downloading — save again" :
     state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
     <Button variant="ghost"
+      ref={rootRef}
       type="button"
       onClick={onTap}
       className={cn(
