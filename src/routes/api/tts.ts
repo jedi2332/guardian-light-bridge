@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { personaVoiceLock } from "@/lib/back-room/persona-voice.lock";
-import { readJsonBody, requestFailure, ttsBodySchema } from "@/lib/request-security";
 
+type TtsBody = { persona?: unknown; text?: unknown };
 type VoicePersona = "kaleb" | "irony";
 type ElevenLabsFailure = { status: number; detail: string };
 
@@ -44,7 +44,9 @@ async function tryElevenLabs(
       },
     );
     if (!upstream.ok) {
-      console.warn("[tts] Branded voice unavailable; content omitted.");
+      console.warn(
+        `[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`,
+      );
       return {
         failure: {
           status: upstream.status,
@@ -76,9 +78,16 @@ export const Route = createFileRoute("/api/tts")({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const parsed = ttsBodySchema.safeParse(await readJsonBody(request, 64 * 1024));
-          if (!parsed.success) return new Response("Invalid or oversized speech input", { status: 400, headers: { "Cache-Control": "no-store" } });
-          const { persona, text } = parsed.data;
+          const { persona, text } = (await request.json()) as TtsBody;
+          if (typeof text !== "string" || !text.trim()) {
+            return new Response("Missing text", { status: 400, headers: { "Cache-Control": "no-store" } });
+          }
+          if (persona !== "kaleb" && persona !== "irony") {
+            return new Response(
+              "Voice not wired for this persona",
+              { status: 400, headers: { "Cache-Control": "no-store" } },
+            );
+          }
           const clean = cleanForTTS(text);
           if (!clean) {
             return new Response("No speakable text", { status: 400, headers: { "Cache-Control": "no-store" } });
@@ -89,11 +98,11 @@ export const Route = createFileRoute("/api/tts")({
             status: 503,
             headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Voice-Provider": "elevenlabs", "X-Voice-Available": "false" },
           });
-        } catch (error) {
+        } catch {
           if (request.signal.aborted) {
             return new Response(null, { status: 499, headers: { "Cache-Control": "no-store" } });
           }
-          return requestFailure(error, "Speech request could not be processed");
+          return new Response("Speech request could not be processed", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
       },
     },
