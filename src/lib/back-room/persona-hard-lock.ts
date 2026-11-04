@@ -8,7 +8,7 @@ export const LOCKED_IRONY_MODEL = "google/gemini-3-flash-preview" as const;
 export const LOCKED_KALEB_MODEL = "google/gemini-3-flash-preview" as const;
 
 export const LOCKED_IRONY_PROMPT_HASH =
-  "54fe50cef38788585795fb7798e819536e2f494f7c77b847178e51458ccadabb";
+  "16423c21711c018af6c9480892a5e3e270f32791aa69fbaf969bd311c037be9d";
 export const LOCKED_KALEB_PROMPT_HASH =
   "1d39bed89e17019ef447d9eb9131b656dbb674f9bda2a4b1541d1f57a8a8d100";
 
