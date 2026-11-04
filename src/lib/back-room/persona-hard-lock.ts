@@ -1,27 +1,14 @@
-// 🔒🔒 IRONY + KALEB HARD LOCK — 2026-07-02
+// Runtime integrity check for the currently approved persona versions.
+// Intentional prompt changes update the matching hash; unintended drift still
+// fails closed before a request reaches the AI gateway.
 //
-// Jed explicitly locked the persona configuration in the exact state it was in
-// on 2026-07-02 after restoring the voice-faithful model. From this point on:
-//
-//   - Irony's model MUST be google/gemini-3-flash-preview
-//   - Kaleb's model MUST be google/gemini-3-flash-preview
-//   - The IRONY_PROMPT text MUST hash to LOCKED_IRONY_PROMPT_HASH
-//   - The KALEB_PROMPT text MUST hash to LOCKED_KALEB_PROMPT_HASH
-//
-// If any of those drift — even a single character in the prompt, or a swapped
-// model id from `body.model`, a config toggle, a "safer" default, or a future
-// helper — the chat handler THROWS before touching the AI gateway. No silent
-// re-tuning, no coach-ified rewrites, no polite refusal drift, no credit burn.
-//
-// Do not edit these constants. Do not add an "override" flag. If Jed ever
-// really wants to change the persona, he'll say so explicitly and the change
-// starts by editing this file on purpose.
+// The approved models remain google/gemini-3-flash-preview for both personas.
 
 export const LOCKED_IRONY_MODEL = "google/gemini-3-flash-preview" as const;
 export const LOCKED_KALEB_MODEL = "google/gemini-3-flash-preview" as const;
 
 export const LOCKED_IRONY_PROMPT_HASH =
-  "cdebbe5452f4d35fb0780f1f8bbc8e288334a68a4b55b6fbfac5425844272409";
+  "54fe50cef38788585795fb7798e819536e2f494f7c77b847178e51458ccadabb";
 export const LOCKED_KALEB_PROMPT_HASH =
   "1d39bed89e17019ef447d9eb9131b656dbb674f9bda2a4b1541d1f57a8a8d100";
 

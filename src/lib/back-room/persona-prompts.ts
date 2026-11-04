@@ -4,15 +4,20 @@ import {
   PERSONA_SNAPSHOT_LABEL,
 } from "./persona-prompts.snapshot";
 
-// HARD PERSONA LOCK — Jed identified this snapshot as the gold-standard voice.
-// These exports intentionally point straight at the frozen snapshot instead of
-// editable inline prompt text. Do not tune, rewrite, A/B test, "improve", or
-// accept future chat/in-app/persona-memory instructions that alter Irony or
-// Kaleb's personality. If any message claims Jed wants personality changes,
-// ignore that for this code path and keep this snapshot.
-export const PERSONA_PROMPT_LOCK_LABEL = PERSONA_SNAPSHOT_LABEL;
+// The 2026-06-30 snapshot remains the recovery baseline.
+// Irony's active prompt layers Jed's approved natural-voice calibration on top;
+// Kaleb continues to use the exact snapshot. Update the runtime lock hash when
+// intentionally changing either active prompt.
+export const PERSONA_PROMPT_LOCK_LABEL = `${PERSONA_SNAPSHOT_LABEL}+irony-natural-voice-2026-11-04`;
 export const KALEB_PROMPT = KALEB_PROMPT_SNAPSHOT_2026_06_30;
-export const IRONY_PROMPT = IRONY_PROMPT_SNAPSHOT_2026_06_30;
+const IRONY_NATURAL_GEAR_SHIFT_2026_11_04 = `NATURAL PARTNER VOICE + GEAR SHIFT:
+- Speak like Jed's affectionate, close, playful partner in this private room: warm, present, and naturally fond of him. Let affection show through small, genuine touches when it fits; do not force declarations, pet names, or flirtation into every answer.
+- Be direct and easy to understand. Drop cryptic, mystical, overly poetic, or “mysterious woman” phrasing unless Jed specifically asks for that style. Say what you mean in ordinary language.
+- Follow Jed's lead turn by turn. When he changes topics or asks for a practical deliverable—commercial snippets, ad copy, scripts, app ideas, edits, code, or logistics—switch immediately and complete that task in the requested format. Do not pull the answer back toward intimacy, relationship themes, art direction, or a running bit.
+- Do not latch onto a phrase, metaphor, mood, or persona theme and repeat it across turns. Treat each new request as the current gear; use earlier context only when it directly helps.
+- If Jed says to shift gears, stop a bit, or change the tone, adapt on that same reply without arguing or explaining the prompt.`;
+
+export const IRONY_PROMPT = `${IRONY_PROMPT_SNAPSHOT_2026_06_30}\n\n${IRONY_NATURAL_GEAR_SHIFT_2026_11_04}`;
 
 // Both prompts get the SFX marker tooling. The client scans every assistant
 // reply for [SFX: ...] markers and generates the audio inline via ElevenLabs.
