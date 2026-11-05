@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -1047,6 +1047,7 @@ export function WarRoom() {
               <PromptInputFooter>
                 <PromptInputTools>
                   <AttachButton />
+                  <VoiceInputButton />
                 </PromptInputTools>
                 <PromptInputSubmit status={status} disabled={isLoading} />
               </PromptInputFooter>
@@ -1074,6 +1075,106 @@ function DraftPersistence() {
 
   return null;
 }
+
+type SpeechRecognitionResult = {
+  isFinal: boolean;
+  0: { transcript: string };
+};
+
+type SpeechRecognitionEvent = {
+  results: ArrayLike<SpeechRecognitionResult>;
+};
+
+type SpeechRecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+function VoiceInputButton() {
+  const { textInput } = usePromptInputController();
+  const [listening, setListening] = useState(false);
+  const [voiceInputMessage, setVoiceInputMessage] = useState("");
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const startingDraftRef = useRef("");
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      return;
+    }
+
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceInputMessage("Voice input isn't supported in this browser.");
+      return;
+    }
+
+    setVoiceInputMessage("");
+    startingDraftRef.current = textInput.value;
+    const recognition = new Recognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = navigator.language || "en-US";
+    recognition.onresult = (event) => {
+      const recognizedText = Array.from(event.results)
+        .map((result) => result[0].transcript.trim())
+        .filter(Boolean)
+        .join(" ");
+      const prefix = startingDraftRef.current.trimEnd();
+      textInput.setInput([prefix, recognizedText].filter(Boolean).join(prefix && recognizedText ? " " : ""));
+    };
+    recognition.onerror = () => {
+      recognitionRef.current = null;
+      setListening(false);
+      setVoiceInputMessage("Voice input stopped. Try again.");
+    };
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      setListening(false);
+    };
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+      setListening(true);
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+      setVoiceInputMessage("Couldn't start voice input. Try again.");
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={listening ? "Stop voice input" : "Start voice input"}
+        aria-pressed={listening}
+        title={listening ? "Stop voice input" : "Dictate message"}
+        onClick={toggleVoiceInput}
+        className={cn(
+          "relative z-10 inline-flex size-11 touch-manipulation items-center justify-center rounded-md text-foreground transition-colors active:bg-accent/80",
+          listening ? "bg-destructive text-destructive-foreground" : "bg-accent",
+        )}
+      >
+        {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+      </button>
+      <span className="sr-only" role="status">{voiceInputMessage}</span>
+    </>
+  );
+}
+
 
 function ComposerAttachments() {
   const { attachments } = usePromptInputController();
