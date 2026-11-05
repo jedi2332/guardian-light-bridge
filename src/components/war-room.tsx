@@ -70,7 +70,7 @@ const PERSONA_KEY = "war-room:persona:v1";
 const MESSAGE_PERSONAS_KEY = "war-room:message-personas:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
 const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
-const VOICES_PREF_VERSION = "2";
+const VOICES_PREF_VERSION = "3";
 const DB_NAME = "war-room-persistence";
 const DB_STORE = "state";
 const DB_MESSAGES_KEY = "messages";
@@ -140,11 +140,11 @@ function loadPersona(): PersonaKey {
 }
 
 function loadVoicePreference(): boolean {
-  if (typeof window === "undefined") return true;
-  // Default ON like Jed asked. The last build forcibly wrote "0", so ignore
-  // that stale value once; after this version marker exists, Jed's toggle wins.
-  if (window.localStorage.getItem(VOICES_PREF_VERSION_KEY) !== VOICES_PREF_VERSION) return true;
-  return window.localStorage.getItem(VOICES_KEY) !== "0";
+  if (typeof window === "undefined") return false;
+  // Paid voice rendering is opt-in. A new preference version resets auto-voice
+  // to OFF once, then preserves the user's explicit toggle choice.
+  if (window.localStorage.getItem(VOICES_PREF_VERSION_KEY) !== VOICES_PREF_VERSION) return false;
+  return window.localStorage.getItem(VOICES_KEY) === "1";
 }
 
 type CachedVoiceClip = { blob: Blob; provider: string | null };
@@ -817,8 +817,8 @@ export function WarRoom() {
               aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
               title={
                 voicesOn
-                  ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
-                  : "Voices OFF — new replies will stay silent until you turn this back on."
+                  ? "Auto voices ON — new replies use speech credits. Click to stop automatic rendering."
+                  : "Auto voices OFF — new replies stay silent. Use Hear or Create MP3 on a reply when you choose."
               }
             >
               {voicesOn ? (
@@ -826,7 +826,7 @@ export function WarRoom() {
               ) : (
                 <VolumeX className="h-3.5 w-3.5" />
               )}
-              {voicesOn ? "Voices on" : "Voices off"}
+              {voicesOn ? "Auto voices on" : "Auto voices off"}
             </Button>
             <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
@@ -1787,36 +1787,16 @@ function DownloadVoiceButton({
   message: UIMessage;
   persona: "kaleb" | "irony";
 }) {
-  // Mirrors Vocal Pop: the MP3 and its private save link are ready BEFORE the
-  // tap, so the tap hands the link to the phone instantly (no waiting inside
-  // the tap — phones silently drop downloads that start after a network wait).
+  // Rendering and preparing a download happen only after an explicit tap.
   const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
   const readyRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const preparingRef = useRef(false);
-  const [visible, setVisible] = useState(false);
-  const rootRef = useRef<HTMLButtonElement | null>(null);
+  const preparationFailedRef = useRef(false);
   const text = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
     .join("")
     .trim();
-
-  // Only prepare links for replies that are on screen.
-  useEffect(() => {
-    const el = rootRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") {
-      setVisible(true);
-      return;
-    }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        setVisible(true);
-        io.disconnect();
-      }
-    }, { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
 
   const fileName = () => {
     const date = new Date().toISOString().slice(0, 10);
@@ -1826,11 +1806,12 @@ function DownloadVoiceButton({
 
   const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
 
-  // Upload the already-made clip privately and get a short signed link.
+  // Upload only after the user asks to create/prepare an MP3.
   const prepareLink = async (blob: Blob) => {
     if (preparingRef.current) return;
     preparingRef.current = true;
-    setState((s) => (s === "done" ? s : "preparing"));
+    preparationFailedRef.current = false;
+    setState("preparing");
     try {
       const name = fileName();
       const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
@@ -1842,66 +1823,73 @@ function DownloadVoiceButton({
       const data = (await res.json()) as { url: string; filename: string };
       linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
     } catch {
-      linkRef.current = null; // in-page save stays available as the fallback
+      linkRef.current = null;
+      preparationFailedRef.current = true;
     } finally {
       preparingRef.current = false;
-      setState((s) => (s === "done" ? s : "ready"));
+      setState("ready");
     }
   };
 
-  // Clip already made (heard before / autoplayed): get it ready for one tap.
+  // Read the browser's existing audio cache without rendering or uploading.
   useEffect(() => {
-    if (!text || !visible) return;
     let cancelled = false;
     let myKey: string | null = null;
-    const load = async () => {
+    const loadCachedClip = async () => {
       const clean = cleanVoiceText(text);
       if (!clean) return;
       myKey = await voiceCacheKey(persona, clean);
       const cached = await readCachedVoiceClip(myKey);
       if (cancelled || cached?.provider !== "elevenlabs") return;
       readyRef.current = cached.blob;
-      if (!linkFresh()) void prepareLink(cached.blob);
+      setState((current) => current === "idle" ? "ready" : current);
     };
-    void load();
-    const onCached = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === myKey) void load();
+    void loadCachedClip();
+    const onCached = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === myKey) void loadCachedClip();
     };
     window.addEventListener("war-room:voice-cached", onCached);
-    // Signed links last 5 minutes; refresh before they expire.
-    const refresh = setInterval(() => {
-      if (readyRef.current && !linkFresh()) void prepareLink(readyRef.current);
-    }, 60_000);
     return () => {
       cancelled = true;
       window.removeEventListener("war-room:voice-cached", onCached);
-      clearInterval(refresh);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [persona, text, visible]);
+  }, [persona, text]);
 
   if (!text) return null;
 
-  // Runs synchronously inside the tap — nothing awaited before the handoff.
+  // The download tap never waits for a network request.
   const saveNow = () => {
     if (linkFresh()) {
       downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
-    } else {
-      const blob = readyRef.current!;
-      downloadBlob(blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" }), fileName());
-      void prepareLink(blob);
+      setState("done");
+      return;
     }
-    setState("done");
+    const blob = readyRef.current;
+    if (!blob) return;
+    if (preparationFailedRef.current) {
+      downloadBlob(blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" }), fileName());
+      setState("done");
+      return;
+    }
+    void prepareLink(blob);
   };
 
   const onTap = () => {
     if (state === "making" || state === "preparing") return;
-    if (readyRef.current) {
+    if (linkFresh()) {
       saveNow();
       return;
     }
-    // Never-voiced reply: make the clip first (uses voice credits), then the
-    // button becomes Save MP3 for a fresh tap.
+    if (readyRef.current) {
+      if (preparationFailedRef.current) {
+        saveNow();
+      } else {
+        void prepareLink(readyRef.current);
+      }
+      return;
+    }
+    // This is the only path that spends TTS credits: the user explicitly
+    // chooses Create MP3, then receives a separate Download MP3 action.
     setState("making");
     void getVoiceClip(persona, text)
       .then(({ blob }) => {
@@ -1912,14 +1900,14 @@ function DownloadVoiceButton({
   };
 
   const label =
-    state === "making" ? "Making MP3…" :
-    state === "preparing" ? "Getting MP3 ready…" :
-    state === "ready" ? "Save MP3" :
-    state === "done" ? "Downloading — save again" :
-    state === "error" ? "Voice unavailable — retry" : "Download MP3";
+    state === "making" ? "Creating MP3…" :
+    state === "preparing" ? "Preparing download…" :
+    state === "ready" ? (linkFresh() ? "Download MP3" : "Prepare MP3") :
+    state === "done" ? "Download again" :
+    state === "error" ? "Couldn’t create MP3 — retry" :
+    readyRef.current ? "Prepare MP3" : "Create MP3";
   return (
     <Button variant="ghost"
-      ref={rootRef}
       type="button"
       onClick={onTap}
       className={cn(
@@ -1928,7 +1916,8 @@ function DownloadVoiceButton({
           ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
           : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
       )}
-      aria-label={`Download ${persona} MP3`}
+      aria-label={label}
+      title={readyRef.current ? "Prepare or download this MP3; no new speech is rendered." : "Create this MP3 using speech credits, then choose whether to download it."}
     >
       <Download className="h-3 w-3" />
       {label}
