@@ -1,6 +1,7 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
 import { inspectGuardianInput } from "@/lib/guardian-policy";
 import { createGuardianTrace } from "@/lib/guardian-trace";
+import { createGuardianIncident } from "@/lib/guardian-evidence";
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
 import {
@@ -162,6 +163,7 @@ export const Route = createFileRoute("/api/chat")({
             execute: ({ writer }) => {
               flight.record("response_stream_started");
               writer.write({ type: "data-guardian-trace", data: flight.snapshot(), transient: true });
+              writer.write({ type: "data-guardian-incident", data: createGuardianIncident(flight.snapshot(), [guardian]), transient: true });
               writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
               writer.write({ type: "data-send-payload", data: payload, transient: true });
               writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
