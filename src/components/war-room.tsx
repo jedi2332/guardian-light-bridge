@@ -1179,7 +1179,7 @@ export function WarRoom() {
               </select>
             </label>
             <span className="inline-flex items-center rounded-md border border-persona-irony/40 px-2 py-1 text-xs text-persona-irony">
-              Irony voice · Riley
+              Irony voice · Jessica
             </span>
             <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
