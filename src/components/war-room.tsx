@@ -1355,12 +1355,18 @@ export function WarRoom() {
                             );
                           }
                           return (
-                            <PlayRoomButton
+                            <>
+                              <PlayRoomButton
                                 key={`room:${speechKey}`}
-                              message={m}
-                              autoPlay={autoVoiceMessageId === m.id}
-                              onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                            />
+                                message={m}
+                                autoPlay={autoVoiceMessageId === m.id}
+                                onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
+                              />
+                              <DownloadRoomRecordingButton
+                                key={`room-recording:${speechKey}`}
+                                message={m}
+                              />
+                            </>
                           );
                         })()}
                       </div>
@@ -2319,6 +2325,71 @@ function parseRoomBlocks(
   return blocks;
 }
 
+function roomRecordingFilename() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  return `war-room-${stamp}.wav`;
+}
+
+async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
+  const context = new AudioContext();
+  try {
+    const decoded = await Promise.all(
+      clips.map(async (clip) => context.decodeAudioData(await clip.arrayBuffer())),
+    );
+    if (decoded.length === 0) throw new Error("No room audio");
+    const sampleRate = decoded[0].sampleRate;
+    const channelCount = Math.min(2, Math.max(...decoded.map((buffer) => buffer.numberOfChannels)));
+    const gapFrames = Math.round(sampleRate * 0.3);
+    const frameCounts = decoded.map((buffer) => Math.ceil(buffer.duration * sampleRate));
+    const totalFrames =
+      frameCounts.reduce((sum, count) => sum + count, 0) + gapFrames * Math.max(0, decoded.length - 1);
+    const dataBytes = totalFrames * channelCount * 2;
+    const output = new ArrayBuffer(44 + dataBytes);
+    const view = new DataView(output);
+    const writeText = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+    };
+
+    writeText(0, "RIFF");
+    view.setUint32(4, 36 + dataBytes, true);
+    writeText(8, "WAVE");
+    writeText(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, channelCount, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * channelCount * 2, true);
+    view.setUint16(32, channelCount * 2, true);
+    view.setUint16(34, 16, true);
+    writeText(36, "data");
+    view.setUint32(40, dataBytes, true);
+
+    let cursor = 0;
+    decoded.forEach((buffer, blockIndex) => {
+      const outputFrames = frameCounts[blockIndex];
+      for (let frame = 0; frame < outputFrames; frame++) {
+        const sourcePosition = (frame * buffer.sampleRate) / sampleRate;
+        const sourceStart = Math.min(Math.floor(sourcePosition), buffer.length - 1);
+        const sourceEnd = Math.min(sourceStart + 1, buffer.length - 1);
+        const mix = sourcePosition - sourceStart;
+        for (let channel = 0; channel < channelCount; channel++) {
+          const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
+          const sample = source[sourceStart] * (1 - mix) + source[sourceEnd] * mix;
+          const clamped = Math.max(-1, Math.min(1, sample));
+          const pcm = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+          const index = cursor + frame;
+          view.setInt16(44 + (index * channelCount + channel) * 2, pcm, true);
+        }
+      }
+      cursor += outputFrames + (blockIndex < decoded.length - 1 ? gapFrames : 0);
+    });
+
+    return new Blob([output], { type: "audio/wav" });
+  } finally {
+    await context.close().catch(() => undefined);
+  }
+}
+
 function PlayRoomButton({
   message,
   autoPlay = false,
@@ -2478,6 +2549,61 @@ function PlayRoomButton({
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
     >
       {state === "playing" ? <VolumeX className="h-3 w-3" /> : <Volume2 className="h-3 w-3" />}
+      {label}
+    </Button>
+  );
+}
+
+function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
+  const [state, setState] = useState<"idle" | "making" | "ready" | "done" | "error">("idle");
+  const recordingRef = useRef<Blob | null>(null);
+  const fullText = message.parts
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("")
+    .trim();
+  const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
+
+  if (blocks.length < 2) return null;
+
+  const onTap = () => {
+    if (state === "making") return;
+    if (recordingRef.current) {
+      downloadBlob(recordingRef.current, roomRecordingFilename());
+      setState("done");
+      return;
+    }
+    setState("making");
+    void Promise.all(
+      blocks.map(async (block) => {
+        const clip = await getVoiceClip(block.persona, block.text);
+        return clip.blob;
+      }),
+    )
+      .then(encodeRoomRecording)
+      .then((recording) => {
+        recordingRef.current = recording;
+        setState("ready");
+      })
+      .catch(() => setState("error"));
+  };
+
+  const label =
+    state === "making" ? "Preparing both voices…" :
+    state === "ready" ? "Download Room recording" :
+    state === "done" ? "Download requested — save again" :
+    state === "error" ? "Recording unavailable — retry" :
+    "Save both voices";
+
+  return (
+    <Button
+      variant="ghost"
+      type="button"
+      onClick={onTap}
+      className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-primary/10"
+      aria-label={label}
+      title="Creates one WAV with each labeled Kaleb and Irony part in order."
+    >
+      <Download className="h-3 w-3" />
       {label}
     </Button>
   );
