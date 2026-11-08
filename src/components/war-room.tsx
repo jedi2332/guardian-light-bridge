@@ -918,7 +918,7 @@ export function WarRoom() {
   const isLoading = status === "submitted" || status === "streaming";
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
+    <div className="flex h-screen min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <OtherAddressNotice empty={messages.length === 0} />
       {showPrompt && (
         <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
@@ -926,9 +926,15 @@ export function WarRoom() {
       <div
         role="status"
         aria-live="polite"
-        className="border-b border-border/60 bg-card/60 px-4 py-2 text-xs text-foreground"
+        className="w-full min-w-0 shrink-0 overflow-x-hidden border-b border-border/60 bg-card/60 text-xs text-foreground"
       >
-        <div className="mx-auto max-w-4xl">
+        <div className="mx-auto w-full min-w-0 max-w-4xl px-4">
+          <details className="min-w-0">
+            <summary className="cursor-pointer list-none break-words py-2 font-semibold text-foreground">
+              Guardian Gateway · {guardianSelection.mode.toUpperCase()} · sensitivity {guardianSelection.level}
+              {guardianRun ? ` · ${guardianRun.result.replaceAll("_", " ")}` : " · Ready for test"}
+            </summary>
+            <div className="min-w-0 break-words pb-2 [overflow-wrap:anywhere]">
           <strong>Guardian Gateway · local prototype</strong>
           <div className="mt-1 flex flex-wrap items-center gap-3">
             <button
@@ -1081,6 +1087,8 @@ export function WarRoom() {
               </pre>
             </details>
           )}
+            </div>
+          </details>
         </div>
       </div>
       {/* Header */}
@@ -1283,8 +1291,8 @@ export function WarRoom() {
       </header>
 
       {/* Conversation */}
-      <Conversation className="flex-1">
-        <ConversationContent className="mx-auto w-full max-w-4xl px-3 sm:px-4">
+      <Conversation className="min-h-0 min-w-0 flex-1">
+        <ConversationContent className="mx-auto w-full min-w-0 max-w-4xl px-3 sm:px-4">
           {messages.length === 0 ? (
             <ConversationEmptyState
               className="mt-16"
