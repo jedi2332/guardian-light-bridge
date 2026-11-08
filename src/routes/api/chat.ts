@@ -1,4 +1,5 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
+import { inspectGuardianInput } from "@/lib/guardian-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
 import {
@@ -87,6 +88,14 @@ export const Route = createFileRoute("/api/chat")({
         if (!Array.isArray(messages)) {
           return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
         }
+        // Guardian prototype runs before any provider call. No content is logged.
+        const guardian = inspectGuardianInput(messages);
+        if (guardian.action === "block") {
+          return Response.json(
+            { error: "Guardian Gateway rejected the request", ruleIds: guardian.ruleIds },
+            { status: 413, headers: { "Cache-Control": "no-store" } },
+          );
+        }
         const key = process.env.LOVABLE_API_KEY;
         if (!key) {
           return new Response("Missing LOVABLE_API_KEY", { status: 500, headers: { "Cache-Control": "no-store" } });
@@ -145,6 +154,7 @@ export const Route = createFileRoute("/api/chat")({
           stream: createUIMessageStream({
             onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
+              writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
               writer.write({ type: "data-send-payload", data: payload, transient: true });
               writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
             },
