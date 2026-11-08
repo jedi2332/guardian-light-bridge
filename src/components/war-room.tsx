@@ -69,6 +69,11 @@ const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
 const MESSAGE_PERSONAS_KEY = "war-room:message-personas:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
+const VOICE_SPEED_KEY = "war-room:voice-speed:v1";
+function getVoicePlaybackRate(): number {
+  if (typeof window === "undefined") return 1;
+  return window.localStorage.getItem(VOICE_SPEED_KEY) === "turbo" ? 1.2 : 1;
+}
 const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
 const VOICES_PREF_VERSION = "2";
 const DB_NAME = "war-room-persistence";
@@ -502,6 +507,9 @@ export function WarRoom() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
+  const [voiceSpeed, setVoiceSpeed] = useState<"original" | "turbo">(() =>
+    typeof window !== "undefined" && window.localStorage.getItem(VOICE_SPEED_KEY) === "turbo" ? "turbo" : "original"
+  );
   const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
     if (typeof window === "undefined") return {};
     try {
@@ -828,6 +836,24 @@ export function WarRoom() {
               )}
               {voicesOn ? "Voices on" : "Voices off"}
             </Button>
+            <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
+              <Volume2 className="h-3.5 w-3.5" />
+              <span>Voice switcher</span>
+              <select
+                aria-label="Voice playback speed"
+                value={voiceSpeed}
+                onChange={(event) => {
+                  const next = event.target.value === "turbo" ? "turbo" : "original";
+                  setVoiceSpeed(next);
+                  window.localStorage.setItem(VOICE_SPEED_KEY, next);
+                  stopAllVoicePlayback();
+                }}
+                className="rounded bg-background px-1 py-1 text-foreground"
+              >
+                <option value="original">Original</option>
+                <option value="turbo">Turbo</option>
+              </select>
+            </label>
             <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"
@@ -1703,6 +1729,7 @@ function PlayVoiceButton({
       const url = URL.createObjectURL(blob);
       objectUrlRef.current = url;
       const audio = new Audio(url);
+      audio.playbackRate = getVoicePlaybackRate();
       audioRef.current = audio;
       setProvider(voiceProvider);
       audio.onended = () => {
@@ -2014,6 +2041,7 @@ function PlayRoomButton({
         const url = URL.createObjectURL(blob);
         objectUrlRef.current = url;
         const audio = new Audio(url);
+      audio.playbackRate = getVoicePlaybackRate();
         audioRef.current = audio;
         audio.onended = () => {
           URL.revokeObjectURL(url);
