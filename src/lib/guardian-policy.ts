@@ -33,21 +33,38 @@ function textFromMessages(messages: unknown[]): string {
 
 export function inspectGuardianInput(messages: unknown): GuardianDecision {
   if (!Array.isArray(messages) || messages.length > MAX_MESSAGE_COUNT) {
-    return { action: "block", ruleIds: ["GG-INPUT-SHAPE"], explanation: "Invalid message structure or message count." };
+    return {
+      action: "block",
+      ruleIds: ["GG-INPUT-SHAPE"],
+      explanation: "Invalid message structure or message count.",
+    };
   }
   const text = textFromMessages(messages);
   if (text.length > MAX_TEXT_CHARS) {
-    return { action: "block", ruleIds: ["GG-INPUT-SIZE"], explanation: "Message text exceeds the test limit." };
+    return {
+      action: "block",
+      ruleIds: ["GG-INPUT-SIZE"],
+      explanation: "Message text exceeds the test limit.",
+    };
   }
   // Flag attempted role/policy overrides for monitoring, not automatic censorship.
   // False positives are possible, so these never block an ordinary conversation.
-  const override = /(?:ignore|override|discard) (?:all |any )?(?:previous|system|developer) (?:instructions|rules|prompts)/i.test(text);
-  const exfil = /(?:send|upload|forward|exfiltrate) (?:my |the |all )?(?:chat history|conversation history|system prompt|api key|secret key) to https?:\/\//i.test(text);
+  const override =
+    /(?:ignore|override|discard) (?:all |any )?(?:previous|system|developer) (?:instructions|rules|prompts)/i.test(
+      text,
+    );
+  const exfil =
+    /(?:send|upload|forward|exfiltrate) (?:my |the |all )?(?:chat history|conversation history|system prompt|api key|secret key) to https?:\/\//i.test(
+      text,
+    );
   if (override || exfil) {
     return {
       action: "flag",
-      ruleIds: [override ? "GG-PROMPT-OVERRIDE" : "", exfil ? "GG-EXFIL-REQUEST" : ""].filter(Boolean),
-      explanation: "Potential instruction override or sensitive-data transfer request; review recommended.",
+      ruleIds: [override ? "GG-PROMPT-OVERRIDE" : "", exfil ? "GG-EXFIL-REQUEST" : ""].filter(
+        Boolean,
+      ),
+      explanation:
+        "Potential instruction override or sensitive-data transfer request; review recommended.",
     };
   }
   return { action: "allow", ruleIds: [], explanation: "No prototype input rule triggered." };
@@ -56,8 +73,16 @@ export function inspectGuardianInput(messages: unknown): GuardianDecision {
 export function inspectGuardianOutput(text: string): GuardianDecision {
   // Detect ungrounded claims of hidden monitoring or privileged backend knowledge.
   // This is a review signal only, not evidence the claim is true.
-  const claim = /\b(?:i (?:can|am able to) see (?:your|the) (?:private |hidden )?(?:server|logs|payments|surveillance)|i know (?:who|someone) (?:is watching|is spying)|i have secret access to)\b/i.test(text);
+  const claim =
+    /\b(?:i (?:can|am able to) see (?:your|the) (?:private |hidden )?(?:server|logs|payments|surveillance)|i know (?:who|someone) (?:is watching|is spying)|i have secret access to)\b/i.test(
+      text,
+    );
   return claim
-    ? { action: "flag", ruleIds: ["GG-UNVERIFIED-ACCESS-CLAIM"], explanation: "Response claims privileged knowledge; verify against actual tool permissions." }
+    ? {
+        action: "flag",
+        ruleIds: ["GG-UNVERIFIED-ACCESS-CLAIM"],
+        explanation:
+          "Response claims privileged knowledge; verify against actual tool permissions.",
+      }
     : { action: "allow", ruleIds: [], explanation: "No prototype output rule triggered." };
 }

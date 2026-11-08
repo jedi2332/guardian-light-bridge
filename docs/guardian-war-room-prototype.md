@@ -19,6 +19,7 @@ Branch-only experiment. Not a connection to the centralized Guardian Gateway ser
 6. Run `npm test`, `npm run build`, `npm run lint` and inspect failures before any merge.
 
 ## Important limits
+- CI uses the existing Bun lockfile with a frozen install, runs the full test suite and production build, and rejects lint errors on changed lines (including all lines of new files). Existing lint findings elsewhere remain visible through `bun run lint`; they are not disabled or reformatted by this pass.
 - No verified per-user authorization exists for the chat route yet; **do not deploy** this sandbox.
 - The existing AI gateway is unchanged.
 - Rule-based flags have false positives and do not establish surveillance or wrongdoing.

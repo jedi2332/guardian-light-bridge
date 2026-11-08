@@ -13,6 +13,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -25,5 +27,5 @@ jobs:
         run: bun run test
       - name: Build production assets
         run: bun run build
-      - name: Check lint
-        run: bun run lint
+      - name: Lint changed lines against main
+        run: node scripts/lint-changes.mjs

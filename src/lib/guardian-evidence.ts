@@ -8,8 +8,11 @@ import type { GuardianTrace } from "./guardian-trace";
 
 export const GUARDIAN_POLICY_VERSION = "guardian-local-v1";
 export const GUARDIAN_RULE_SET = [
-  "GG-INPUT-SHAPE", "GG-INPUT-SIZE", "GG-PROMPT-OVERRIDE",
-  "GG-EXFIL-REQUEST", "GG-UNVERIFIED-ACCESS-CLAIM",
+  "GG-INPUT-SHAPE",
+  "GG-INPUT-SIZE",
+  "GG-PROMPT-OVERRIDE",
+  "GG-EXFIL-REQUEST",
+  "GG-UNVERIFIED-ACCESS-CLAIM",
 ] as const;
 
 function fingerprint(input: string): string {
@@ -42,10 +45,13 @@ export function createGuardianIncident(
 ): GuardianIncident {
   const severity: GuardianIncident["severity"] = decisions.some((d) => d.action === "block")
     ? "blocked"
-    : decisions.some((d) => d.action === "flag") ? "review" : "info";
+    : decisions.some((d) => d.action === "flag")
+      ? "review"
+      : "info";
   const allowed = new Set<string>(GUARDIAN_RULE_SET);
   const reasonCodes = [...new Set(decisions.flatMap((d) => d.ruleIds))]
-    .filter((id) => allowed.has(id)).sort();
+    .filter((id) => allowed.has(id))
+    .sort();
   return {
     incidentId: trace.traceId, // same opaque ID, no new personal identifier
     traceId: trace.traceId,

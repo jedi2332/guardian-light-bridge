@@ -94,7 +94,11 @@ export const Route = createFileRoute("/api/chat")({
         }
         // Guardian prototype runs before any provider call. No content is logged.
         const guardian = inspectGuardianInput(messages);
-        flight.record("input_checked", guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok", guardian.ruleIds);
+        flight.record(
+          "input_checked",
+          guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok",
+          guardian.ruleIds,
+        );
         if (guardian.action === "block") {
           return Response.json(
             { error: "Guardian Gateway rejected the request", ruleIds: guardian.ruleIds },
@@ -162,8 +166,16 @@ export const Route = createFileRoute("/api/chat")({
             onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
               flight.record("response_stream_started");
-              writer.write({ type: "data-guardian-trace", data: flight.snapshot(), transient: true });
-              writer.write({ type: "data-guardian-incident", data: createGuardianIncident(flight.snapshot(), [guardian]), transient: true });
+              writer.write({
+                type: "data-guardian-trace",
+                data: flight.snapshot(),
+                transient: true,
+              });
+              writer.write({
+                type: "data-guardian-incident",
+                data: createGuardianIncident(flight.snapshot(), [guardian]),
+                transient: true,
+              });
               writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
               writer.write({ type: "data-send-payload", data: payload, transient: true });
               writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
