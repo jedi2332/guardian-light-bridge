@@ -263,3 +263,53 @@ describe("branded synthesis only", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("explicit voice and model selection", () => {
+  it.each(["kaleb", "irony"] as const)("sends the lower-cost model for %s", async (persona) => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");
+    const mock = vi.fn().mockResolvedValue(new Response("ID3mock", { status: 200 }));
+    vi.stubGlobal("fetch", mock);
+    const response = await tts.POST(
+      post("/api/tts", { persona, text: "Hello", mode: "turbo", calebVoice: "chris" }),
+    );
+    expect(response.status).toBe(200);
+    const body = JSON.parse(mock.mock.calls[0][1].body);
+    expect(body.model_id).toBe("eleven_flash_v2_5");
+    expect(body.voice_settings.speed).toBe(1);
+    expect(response.headers.get("X-Voice-Model")).toBe("eleven_flash_v2_5");
+  });
+  it("routes Caleb to the selected Riley voice rather than substituting Chris", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");
+    const mock = vi.fn().mockResolvedValue(new Response("ID3mock", { status: 200 }));
+    vi.stubGlobal("fetch", mock);
+    const response = await tts.POST(
+      post("/api/tts", { persona: "kaleb", text: "Hello", mode: "turbo", calebVoice: "riley" }),
+    );
+    expect(response.status).toBe(200);
+    expect(mock.mock.calls[0][0]).toContain("/kXsOSDWolD7e9l1Z0sbH/stream");
+    expect(response.headers.get("X-Voice-Id")).toBe("kXsOSDWolD7e9l1Z0sbH");
+  });
+  it.each([{ mode: "unknown-model" }, { calebVoice: "unapproved-voice" }])(
+    "rejects unsupported options before any provider call",
+    async (options) => {
+      const mock = vi.fn();
+      vi.stubGlobal("fetch", mock);
+      const response = await tts.POST(
+        post("/api/tts", { persona: "kaleb", text: "Hello", ...options }),
+      );
+      expect(response.status).toBe(400);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(mock).not.toHaveBeenCalled();
+    },
+  );
+  it("does not fall back to Chris or a more expensive model if Riley is unavailable", async () => {
+    vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");
+    const mock = vi.fn().mockResolvedValue(new Response("unavailable", { status: 404 }));
+    vi.stubGlobal("fetch", mock);
+    const response = await tts.POST(
+      post("/api/tts", { persona: "kaleb", text: "Hello", mode: "turbo", calebVoice: "riley" }),
+    );
+    expect(response.status).toBe(503);
+    expect(mock).toHaveBeenCalledTimes(1);
+  });
+});
