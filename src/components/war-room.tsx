@@ -1162,7 +1162,7 @@ export function WarRoom() {
               </select>
             </label>
             <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
-              <span>Caleb voice</span>
+              <span>Kaleb voice</span>
               <select
                 aria-label="Caleb voice"
                 value={speechPreferences.calebVoice}
@@ -1178,6 +1178,9 @@ export function WarRoom() {
                 <option value="riley">Riley</option>
               </select>
             </label>
+            <span className="inline-flex items-center rounded-md border border-persona-irony/40 px-2 py-1 text-xs text-persona-irony">
+              Irony voice · Riley
+            </span>
             <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"
