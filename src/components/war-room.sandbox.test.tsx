@@ -125,7 +125,7 @@ describe("room preservation", () => {
   it("exports a phone chat backup including the draft without clearing history", async () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     render(<WarRoom />);
-    fireEvent.click(screen.getByRole("button", { name: "Export room" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download room export" }));
     expect(click).toHaveBeenCalledTimes(1);
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toMatch(/^caleb-war-room-\d{4}-\d{2}-\d{2}\.txt$/);
     const blob = vi.mocked(URL.createObjectURL).mock.calls[0][0] as Blob;
