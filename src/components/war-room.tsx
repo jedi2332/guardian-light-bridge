@@ -877,9 +877,9 @@ export function WarRoom() {
               {shared ? "Link copied" : "Share"}
             </Button>
             <Button variant="ghost"
-              onClick={() => exportRoom()}
+              onClick={() => exportRoom(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              aria-label="Export room"
+              aria-label="Download room export"
               title="Save this whole conversation as a file you can load on the other address"
             >
               <Download className="h-3.5 w-3.5" />
