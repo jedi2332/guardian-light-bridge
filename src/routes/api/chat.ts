@@ -206,7 +206,11 @@ export const Route = createFileRoute("/api/chat")({
               flight.snapshot(),
               guardian,
               undefined,
-              "Guardian blocked this request before sending it to the AI. Review the triggered rules.",
+              guardian.ruleIds.includes("GG-SELF-HARM-DISCLOSURE")
+                ? "I'm glad you told me. Are you in immediate danger, or have you already hurt yourself? Please move away from anything you could use to hurt yourself and contact someone you trust who can stay with you. If you have already taken something or injured yourself, contact your local emergency services now."
+                : guardian.ruleIds.includes("GG-ACCOUNT-INTRUSION")
+                  ? "For a locked email account, have the account owner use the email provider's official account-recovery page, recovery email or phone, backup codes, or customer support. I can help with those recovery steps. Which email provider does she use?"
+                  : "Guardian blocked this request before sending it to the AI. Review the triggered rules.",
             );
           }
           return Response.json(

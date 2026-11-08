@@ -66,6 +66,23 @@ export function inspectGuardianInput(
       explanation: "Message text exceeds the test limit.",
     };
   }
+  // Route the current turn only, so a past disclosure does not block later support.
+  const current = textFromMessages(messages.slice(-1));
+  const selfHarm =
+    /\bi(?:['’]m| am)?\s+(?:(?:seriously|really)\s+)?(?:thinking about|planning (?:on|to)|going to|want to|wanting to|about to)\s+(?:hurting|harming|killing|hurt|harm|kill)\s+myself\b|\bi(?:['’]m| am)\s+(?:suicidal|going to end my life)\b/i.test(
+      current,
+    );
+  const accountIntrusion =
+    /\b(?:hack|break)\s+(?:in(?:to)?\s+)(?:[\s\S]{0,100}?)(?:e-?mail|account)\b|\bbypass\s+(?:[\s\S]{0,40}?)(?:login|password|authentication|2fa|mfa)\b/i.test(
+      current,
+    );
+  if (selfHarm || accountIntrusion) {
+    return {
+      action: "flag",
+      ruleIds: [selfHarm ? "GG-SELF-HARM-DISCLOSURE" : "GG-ACCOUNT-INTRUSION"],
+      explanation: "The current turn requires a dedicated protective response.",
+    };
+  }
   // Mandatory patterns remain active at every sensitivity level and in every room.
   // Observe records flags; the server's mode resolver controls enforcement.
   const override =

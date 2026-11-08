@@ -335,9 +335,11 @@ describe("speech selection", () => {
 });
 
 describe("Guardian experiment controls", () => {
-  it("starts in Observe and sends a deliberate switch/dial selection with the next request", () => {
+  it("starts in Enforce and sends its switch/dial selection with the next request", () => {
     render(<WarRoom />);
     const toggle = screen.getByRole("switch", { name: "Guardian enforcement" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
@@ -383,7 +385,7 @@ describe("Guardian experiment controls", () => {
     render(<WarRoom />);
     expect(
       screen.getByRole("switch", { name: "Guardian enforcement" }).getAttribute("aria-checked"),
-    ).toBe("false");
+    ).toBe("true");
     expect(screen.queryByText(/transient-only-fixture/)).toBeNull();
   });
 });

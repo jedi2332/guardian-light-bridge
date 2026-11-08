@@ -35,7 +35,7 @@ export class GuardianPolicyError extends Error {
 }
 
 export function guardianCapabilities(env: GuardianEnvironment): GuardianCapabilities {
-  const mode = env.mode || "observe";
+  const mode = env.mode || "enforce";
   const minimum = env.minimum || "2";
   const rooms = (env.rooms || "general").split(",").map((room) => room.trim());
   if (
@@ -59,7 +59,7 @@ export function resolveGuardianPolicy(raw: unknown, env: GuardianEnvironment): G
     throw new GuardianPolicyError(400, "Invalid Guardian policy selection.");
   }
   const selection = (raw ?? {}) as Record<string, unknown>;
-  const mode = selection.mode === undefined ? "observe" : selection.mode;
+  const mode = selection.mode === undefined ? caps.modeFloor : selection.mode;
   const level = selection.level === undefined ? 2 : selection.level;
   const room = selection.room === undefined ? "general" : selection.room;
   if (
