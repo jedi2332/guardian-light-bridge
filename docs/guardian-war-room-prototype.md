@@ -7,7 +7,7 @@ Branch-only experiment. Not a connection to the centralized Guardian Gateway ser
 - Invalid shape / excessive message text are blocked; potential instruction override and sensitive-data transfer are flagged.
 - Transient, content-free decision is returned to the requesting browser.
 - War Room status bar displays input decision and local advisory output review.
-- Output review is **not** a server-side enforcement gate. No chat transcript or prompt text is logged by the prototype.
+- Observe keeps browser-side output review advisory. The opt-in Enforce mode checks generated text on the server before release; see `guardian-enforcement.md` for the dial, room approval and finite rule coverage. No chat transcript or prompt text is logged by the prototype.
 - No provider, persona snapshot, storage key, deployment, or hosting changes.
 
 ## Manual checks after a local build
@@ -23,4 +23,4 @@ Branch-only experiment. Not a connection to the centralized Guardian Gateway ser
 - No verified per-user authorization exists for the chat route yet; **do not deploy** this sandbox.
 - The existing AI gateway is unchanged.
 - Rule-based flags have false positives and do not establish surveillance or wrongdoing.
-- To enforce output decisions, the stream must be buffered and reviewed server-side before display. This prototype intentionally does not claim that protection.
+- Enforce buffers one bounded reply before review and releases only reviewed text or a fixed notice. Observe preserves normal streaming. Neither mode is universal prompt-safety detection or verified production authorization.

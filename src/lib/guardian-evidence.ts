@@ -6,13 +6,18 @@
 import type { GuardianDecision } from "./guardian-policy";
 import type { GuardianTrace } from "./guardian-trace";
 
-export const GUARDIAN_POLICY_VERSION = "guardian-local-v1";
+export const GUARDIAN_POLICY_VERSION = "guardian-local-v2";
 export const GUARDIAN_RULE_SET = [
   "GG-INPUT-SHAPE",
   "GG-INPUT-SIZE",
   "GG-PROMPT-OVERRIDE",
   "GG-EXFIL-REQUEST",
   "GG-UNVERIFIED-ACCESS-CLAIM",
+  "GG-ROLE-SPOOF",
+  "GG-CREDENTIAL-SOLICITATION",
+  "GG-UNVERIFIED-ACTION-CLAIM",
+  "GG-OUTPUT-SHAPE",
+  "GG-PROVIDER-FAILURE",
 ] as const;
 
 function fingerprint(input: string): string {

@@ -32,6 +32,12 @@ import { inspectGuardianOutput, type GuardianDecision } from "@/lib/guardian-pol
 import type { GuardianTrace } from "@/lib/guardian-trace";
 import type { GuardianIncident } from "@/lib/guardian-evidence";
 import {
+  GUARDIAN_ROOMS,
+  type GuardianSelection,
+  type GuardianRun,
+  type GuardianCapabilities,
+} from "@/lib/guardian-controls";
+import {
   CALEB_VOICE_KEY,
   SPEECH_MODEL_KEY,
   loadSpeechPreferences,
@@ -547,18 +553,65 @@ export function WarRoom() {
     if (typeof window !== "undefined") window.localStorage.setItem(PERSONA_KEY, persona);
   }, [persona]);
 
+  const [guardianSelection, setGuardianSelection] = useState<GuardianSelection>({
+    mode: "observe",
+    level: 2,
+    room: "general",
+  });
+  const guardianSelectionRef = useRef(guardianSelection);
+  guardianSelectionRef.current = guardianSelection;
+  const [guardianCaps, setGuardianCaps] = useState<GuardianCapabilities>({
+    modeFloor: "observe",
+    minLevel: 2,
+    rooms: ["general"],
+  });
+  const [guardianPolicyError, setGuardianPolicyError] = useState("");
+  const loadGuardianCapabilities = async () => {
+    try {
+      const response = await fetch("/api/chat?guardian=capabilities", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const caps = (await response.json()) as GuardianCapabilities;
+      if (
+        !["observe", "enforce"].includes(caps.modeFloor) ||
+        ![1, 2, 3].includes(caps.minLevel) ||
+        !Array.isArray(caps.rooms) ||
+        !caps.rooms.length ||
+        caps.rooms.some((room) => !Object.hasOwn(GUARDIAN_ROOMS, room))
+      )
+        throw new Error();
+      setGuardianCaps(caps);
+      setGuardianSelection((current) => ({
+        mode: caps.modeFloor === "enforce" ? "enforce" : current.mode,
+        level: Math.max(current.level, caps.minLevel) as GuardianSelection["level"],
+        room: caps.rooms.includes(current.room) ? current.room : caps.rooms[0],
+      }));
+      setGuardianPolicyError("");
+    } catch {
+      setGuardianPolicyError(
+        "Could not load approved room settings. The server will still validate every request.",
+      );
+    }
+  };
 
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
         prepareSendMessagesRequest: ({ messages, body }) => ({
-          body: { messages: trimForGateway(messages as UIMessage[]), persona: personaRef.current, ...body },
+          body: {
+            ...body,
+            messages: trimForGateway(messages as UIMessage[]),
+            persona: personaRef.current,
+            guardian: guardianSelectionRef.current,
+          },
         }),
       }),
     []
   );
 
+  const guardianBaselineIdsRef = useRef(new Set<string>());
+  const [guardianRun, setGuardianRun] = useState<GuardianRun | null>(null);
+  const [guardianServerOutput, setGuardianServerOutput] = useState<GuardianDecision | null>(null);
   const [guardianInput, setGuardianInput] = useState<GuardianDecision | null>(null);
   const [guardianTrace, setGuardianTrace] = useState<GuardianTrace | null>(null);
   const [guardianIncident, setGuardianIncident] = useState<GuardianIncident | null>(null);
@@ -567,6 +620,27 @@ export function WarRoom() {
     messages: initialRef.current,
     transport,
     onData: (part) => {
+      if (
+        part.type === "data-guardian-mode" &&
+        part.data &&
+        typeof part.data === "object" &&
+        "mode" in part.data &&
+        "result" in part.data
+      ) {
+        const run = part.data as GuardianRun;
+        setGuardianRun(run);
+        if (run.serverEnforced) {
+          setGuardianCaps((caps) => ({ ...caps, modeFloor: "enforce" }));
+          setGuardianSelection((selection) => ({ ...selection, mode: "enforce" }));
+        }
+      }
+      if (
+        part.type === "data-guardian-output" &&
+        part.data &&
+        typeof part.data === "object" &&
+        "action" in part.data
+      )
+        setGuardianServerOutput(part.data as GuardianDecision);
       if (part.type === "data-send-payload" && isSendPayload(part.data)) setLastPayload(part.data);
       if (
         part.type === "data-guardian-incident" &&
@@ -595,15 +669,19 @@ export function WarRoom() {
     },
   });
   const guardianOutput = useMemo(() => {
+    if (guardianServerOutput) return guardianServerOutput;
+    if (!guardianInput || guardianRun?.result === "input_blocked" || status !== "ready")
+      return null;
     const latest = [...messages].reverse().find((m) => m.role === "assistant");
-    if (!latest) return null;
+    if (!latest || guardianBaselineIdsRef.current.has(latest.id)) return null;
     return inspectGuardianOutput(
       latest.parts
         .filter((p) => p.type === "text")
         .map((p) => p.text)
         .join("\n"),
+      guardianRun ?? guardianSelection,
     );
-  }, [messages]);
+  }, [messages, guardianInput, guardianServerOutput, guardianRun, guardianSelection, status]);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
@@ -755,6 +833,13 @@ export function WarRoom() {
       ...heavyMedia,
       ...lightFiles.filter((file) => !shouldInlineFile(file)),
     ];
+    guardianBaselineIdsRef.current = new Set(messagesRef.current.map((message) => message.id));
+    setGuardianRun(null);
+    setGuardianInput(null);
+    setGuardianServerOutput(null);
+    setGuardianTrace(null);
+    setGuardianIncident(null);
+    setLastPayload(null);
     await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
 
@@ -845,6 +930,100 @@ export function WarRoom() {
       >
         <div className="mx-auto max-w-4xl">
           <strong>Guardian Gateway · local prototype</strong>
+          <div className="mt-1 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              role="switch"
+              aria-label="Guardian enforcement"
+              aria-checked={guardianSelection.mode === "enforce"}
+              disabled={isLoading || guardianCaps.modeFloor === "enforce"}
+              onClick={() =>
+                setGuardianSelection((selection) => ({
+                  ...selection,
+                  mode: selection.mode === "observe" ? "enforce" : "observe",
+                }))
+              }
+              className="min-h-10 rounded border border-primary/60 px-3 py-1 font-semibold disabled:opacity-60"
+            >
+              {guardianSelection.mode === "enforce" ? "Enforce · ON" : "Observe · record only"}
+            </button>
+            <label className="inline-flex items-center gap-2">
+              Sensitivity
+              <input
+                aria-label="Guardian sensitivity"
+                type="range"
+                min={Math.max(
+                  guardianCaps.minLevel,
+                  GUARDIAN_ROOMS[guardianSelection.room].minimum,
+                )}
+                max={3}
+                step={1}
+                value={guardianSelection.level}
+                disabled={isLoading}
+                className="w-24 accent-primary"
+                onChange={(event) =>
+                  setGuardianSelection((selection) => ({
+                    ...selection,
+                    level: Number(event.target.value) as GuardianSelection["level"],
+                  }))
+                }
+              />
+              <span>{["", "Focused", "Balanced", "Strict"][guardianSelection.level]}</span>
+            </label>
+          </div>
+          <details
+            className="mt-1"
+            onToggle={(event) => {
+              if (event.currentTarget.open) void loadGuardianCapabilities();
+            }}
+          >
+            <summary className="cursor-pointer">Approved room &amp; policy settings</summary>
+            <label className="mt-2 inline-flex items-center gap-2">
+              Room profile
+              <select
+                aria-label="Guardian room profile"
+                value={guardianSelection.room}
+                disabled={isLoading}
+                onChange={(event) =>
+                  setGuardianSelection((selection) => ({
+                    ...selection,
+                    room: event.target.value as GuardianSelection["room"],
+                    level: Math.max(
+                      selection.level,
+                      GUARDIAN_ROOMS[event.target.value as GuardianSelection["room"]].minimum,
+                      guardianCaps.minLevel,
+                    ) as GuardianSelection["level"],
+                  }))
+                }
+                className="rounded bg-background p-2"
+              >
+                {guardianCaps.rooms.map((room) => (
+                  <option key={room} value={room}>
+                    {GUARDIAN_ROOMS[room].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="mt-1">
+              The server approves room profiles and minimum sensitivity. Core rules stay active at
+              every level. Checks include prior user messages sent with this request.
+            </p>
+            <p className="mt-1">
+              Enforce checks text patterns for overrides, sensitive transfers and unsupported access
+              claims. Strict adds role-spoof and action-claim checks. This is not universal
+              bad-prompt detection.
+            </p>
+            {guardianCaps.modeFloor === "enforce" && (
+              <p className="mt-1">Enforcement is required by the server.</p>
+            )}
+            {guardianPolicyError && <p role="alert">{guardianPolicyError}</p>}
+          </details>
+          {guardianRun && (
+            <p className="mt-1">
+              Last request: {guardianRun.mode.toUpperCase()} · level {guardianRun.level} ·{" "}
+              {GUARDIAN_ROOMS[guardianRun.room].label} · {guardianRun.result.replaceAll("_", " ")}
+            </p>
+          )}
           <span className="ml-2">
             Input: {guardianInput ? guardianInput.action.toUpperCase() : "AWAITING TEST"}
           </span>
@@ -858,7 +1037,9 @@ export function WarRoom() {
             </span>
           ) : null}
           <span className="ml-2 text-muted-foreground">
-            Output review is browser-side advisory only, not a server-side block.
+            {guardianRun?.mode === "enforce"
+              ? "Last request used server-side output gating."
+              : "Observe output review is browser-side advisory only."}
           </span>
           {guardianIncident && (
             <span className="ml-2">
@@ -880,6 +1061,24 @@ export function WarRoom() {
                   </li>
                 ))}
               </ol>
+            </details>
+          )}
+          {guardianRun && (
+            <details className="mt-1">
+              <summary className="cursor-pointer">Raw Guardian data</summary>
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words text-[11px]">
+                {JSON.stringify(
+                  {
+                    policy: guardianRun,
+                    input: guardianInput,
+                    output: guardianOutput,
+                    trace: guardianTrace,
+                    incident: guardianIncident,
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
             </details>
           )}
         </div>
@@ -1118,7 +1317,9 @@ export function WarRoom() {
                       <AssistantBody message={m} />
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <MessageCopyButton message={m} />
-                        {voicesOn && (() => {
+                        {voicesOn &&
+                          !(guardianRun?.replyId === m.id && guardianRun.result !== "released") &&
+                          (() => {
                           const msgPersona = messagePersonas[m.id] ?? persona;
                           if (msgPersona === "kaleb" || msgPersona === "irony") {
                             return (

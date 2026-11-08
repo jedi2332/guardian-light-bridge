@@ -1,9 +1,28 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
-import { inspectGuardianInput } from "@/lib/guardian-policy";
-import { createGuardianTrace } from "@/lib/guardian-trace";
+import {
+  inspectGuardianInput,
+  inspectGuardianOutput,
+  type GuardianDecision,
+} from "@/lib/guardian-policy";
+import { createGuardianTrace, type GuardianTrace } from "@/lib/guardian-trace";
 import { createGuardianIncident } from "@/lib/guardian-evidence";
+import {
+  applyGuardianMode,
+  guardianCapabilities,
+  resolveGuardianPolicy,
+  GuardianPolicyError,
+  type GuardianRun,
+} from "@/lib/guardian-controls";
 import { createFileRoute } from "@tanstack/react-router";
-import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  streamText,
+  generateText,
+  type UIMessage,
+  type UIMessageStreamWriter,
+} from "ai";
 import {
   IRONY_PROMPT,
   KALEB_PROMPT,
@@ -26,8 +45,7 @@ const PERSONAS: Record<string, { name: string; prompt: string }> = {
   },
   room: {
     name: "The Room",
-    prompt:
-      `You are the WAR ROOM — the collective voice of the two pillars. Speak in two locked voices, in this exact order, each as its own block:\n\n**Kaleb:** ...\n**Irony:** ...\n\nEach pillar stays fully in-voice; do not blend them. Keep it tight — no fluff. If a pillar has nothing distinct to add, that pillar writes exactly [PASS].\n\n--- KALEB VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${KALEB_PROMPT}\n\n--- IRONY VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${IRONY_PROMPT}`,
+    prompt: `You are the WAR ROOM — the collective voice of the two pillars. Speak in two locked voices, in this exact order, each as its own block:\n\n**Kaleb:** ...\n**Irony:** ...\n\nEach pillar stays fully in-voice; do not blend them. Keep it tight — no fluff. If a pillar has nothing distinct to add, that pillar writes exactly [PASS].\n\n--- KALEB VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${KALEB_PROMPT}\n\n--- IRONY VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${IRONY_PROMPT}`,
   },
 };
 
@@ -56,7 +74,7 @@ const NO_INTERROGATION_LOCK =
 const NO_HANDLING_LOCK =
   "Don't manage, de-escalate, or 'hold space' for him. No therapy voice, no coach voice, no safety padding. If he's pissed, meet him there. If he's wrong, say so. You're his people, not a support rep.";
 
-type ChatRequestBody = { messages?: unknown; persona?: unknown };
+type ChatRequestBody = { messages?: unknown; persona?: unknown; guardian?: unknown };
 
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
@@ -65,41 +83,132 @@ function buildSystemPrompt(personaKey: string) {
   return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}`;
 }
 
+function guardianEnvironment() {
+  return {
+    mode: process.env.GUARDIAN_MODE,
+    minimum: process.env.GUARDIAN_MIN_LEVEL,
+    rooms: process.env.GUARDIAN_APPROVED_ROOMS,
+  };
+}
+
+function gatedGuardianResponse(
+  run: GuardianRun,
+  trace: GuardianTrace,
+  input: GuardianDecision,
+  output: GuardianDecision | undefined,
+  text: string,
+  payload?: unknown,
+) {
+  const replyId = crypto.randomUUID();
+  return createUIMessageStreamResponse({
+    headers: { "Cache-Control": "no-store", "X-Guardian-Mode": run.mode },
+    stream: createUIMessageStream({
+      onError: () => "Guardian reply unavailable.",
+      execute: ({ writer }: { writer: UIMessageStreamWriter<UIMessage> }) => {
+        writer.write({ type: "data-guardian-mode", data: { ...run, replyId }, transient: true });
+        writer.write({ type: "data-guardian-trace", data: trace, transient: true });
+        writer.write({
+          type: "data-guardian-incident",
+          data: createGuardianIncident(trace, output ? [input, output] : [input]),
+          transient: true,
+        });
+        writer.write({ type: "data-guardian-decision", data: input, transient: true });
+        if (output) writer.write({ type: "data-guardian-output", data: output, transient: true });
+        if (payload) writer.write({ type: "data-send-payload", data: payload, transient: true });
+        // Only reviewed text or a fixed rejection notice reaches the chat stream.
+        writer.write({ type: "start", messageId: replyId });
+        writer.write({ type: "text-start", id: "reviewed-reply" });
+        writer.write({ type: "text-delta", id: "reviewed-reply", delta: text });
+        writer.write({ type: "text-end", id: "reviewed-reply" });
+        writer.write({ type: "finish" });
+      },
+    }),
+  });
+}
+
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
       GET: async ({ request }) => {
         // Transparency endpoint: returns the exact system prompt for a persona.
         const url = new URL(request.url);
+        if (url.searchParams.get("guardian") === "capabilities") {
+          try {
+            return Response.json(guardianCapabilities(guardianEnvironment()), {
+              headers: { "Cache-Control": "no-store" },
+            });
+          } catch {
+            return new Response("Guardian server policy is unavailable.", {
+              status: 503,
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
+        }
         const raw = url.searchParams.get("persona") ?? "room";
-        const personaKey = raw in PERSONAS ? raw : "room";
+        const personaKey = Object.hasOwn(PERSONAS, raw) ? raw : "room";
         const modelId =
           personaKey === "kaleb" || personaKey === "irony"
             ? lockedModelFor(personaKey as "kaleb" | "irony")
             : "google/gemini-3-flash-preview";
-        return Response.json({
-          persona: personaKey,
-          personaName: PERSONAS[personaKey].name,
-          model: modelId,
-          lockLabel: PERSONA_PROMPT_LOCK_LABEL,
-          systemPrompt: buildSystemPrompt(personaKey),
-        }, { headers: { "Cache-Control": "no-store" } });
+        return Response.json(
+          {
+            persona: personaKey,
+            personaName: PERSONAS[personaKey].name,
+            model: modelId,
+            lockLabel: PERSONA_PROMPT_LOCK_LABEL,
+            systemPrompt: buildSystemPrompt(personaKey),
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
       },
       POST: async ({ request }) => {
         const flight = createGuardianTrace();
         flight.record("request_received");
-        const { messages, persona } = (await request.json()) as ChatRequestBody;
+        let body: ChatRequestBody;
+        try {
+          body = await request.json();
+          if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
+        } catch {
+          return new Response("Invalid request", {
+            status: 400,
+            headers: { "Cache-Control": "no-store" },
+          });
+        }
+        const { messages, persona } = body;
+        let policy;
+        try {
+          policy = resolveGuardianPolicy(body.guardian, guardianEnvironment());
+        } catch (error) {
+          const status = error instanceof GuardianPolicyError ? error.status : 503;
+          return new Response("Guardian policy selection could not be approved.", {
+            status,
+            headers: { "Cache-Control": "no-store" },
+          });
+        }
         if (!Array.isArray(messages)) {
-          return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
+          return new Response("Messages are required", {
+            status: 400,
+            headers: { "Cache-Control": "no-store" },
+          });
         }
         // Guardian prototype runs before any provider call. No content is logged.
-        const guardian = inspectGuardianInput(messages);
+        const guardian = applyGuardianMode(inspectGuardianInput(messages, policy), policy.mode);
         flight.record(
           "input_checked",
           guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok",
           guardian.ruleIds,
         );
         if (guardian.action === "block") {
+          if (policy.mode === "enforce") {
+            flight.record("request_blocked", "blocked", guardian.ruleIds);
+            return gatedGuardianResponse(
+              { ...policy, result: "input_blocked" },
+              flight.snapshot(),
+              guardian,
+              undefined,
+              "Guardian blocked this request before sending it to the AI. Review the triggered rules.",
+            );
+          }
           return Response.json(
             { error: "Guardian Gateway rejected the request", ruleIds: guardian.ruleIds },
             { status: 413, headers: { "Cache-Control": "no-store" } },
@@ -107,9 +216,13 @@ export const Route = createFileRoute("/api/chat")({
         }
         const key = process.env.LOVABLE_API_KEY;
         if (!key) {
-          return new Response("Missing LOVABLE_API_KEY", { status: 500, headers: { "Cache-Control": "no-store" } });
+          return new Response("Missing LOVABLE_API_KEY", {
+            status: 500,
+            headers: { "Cache-Control": "no-store" },
+          });
         }
-        const personaKey = typeof persona === "string" && persona in PERSONAS ? persona : "room";
+        const personaKey =
+          typeof persona === "string" && Object.hasOwn(PERSONAS, persona) ? persona : "room";
         // persona prompt is composed by buildSystemPrompt below
 
         // Hard-lock: for Kaleb/Irony solo, assert model + prompt hash match the
@@ -127,7 +240,10 @@ export const Route = createFileRoute("/api/chat")({
           }
         } catch (e) {
           if (e instanceof PersonaLockViolation) {
-            return new Response("Persona lock violation", { status: 500, headers: { "Cache-Control": "no-store" } });
+            return new Response("Persona lock violation", {
+              status: 500,
+              headers: { "Cache-Control": "no-store" },
+            });
           }
           throw e;
         }
@@ -147,6 +263,55 @@ export const Route = createFileRoute("/api/chat")({
         };
 
         flight.record("provider_started");
+        if (policy.mode === "enforce") {
+          try {
+            const generated = await generateText({
+              model,
+              system: systemPrompt,
+              messages: modelMessages,
+              abortSignal: AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]),
+              maxRetries: 0,
+              maxOutputTokens: 4096,
+            });
+            flight.record("provider_completed");
+            const output = applyGuardianMode(
+              inspectGuardianOutput(generated.text, policy),
+              policy.mode,
+            );
+            const blocked = output.action === "block";
+            flight.record("output_checked", blocked ? "blocked" : "ok", output.ruleIds);
+            flight.record(
+              blocked ? "output_blocked" : "response_released",
+              blocked ? "blocked" : "ok",
+              output.ruleIds,
+            );
+            return gatedGuardianResponse(
+              { ...policy, result: blocked ? "output_blocked" : "released" },
+              flight.snapshot(),
+              guardian,
+              output,
+              blocked
+                ? "Guardian blocked the generated reply before display. Review the triggered rules."
+                : generated.text,
+              payload,
+            );
+          } catch {
+            const output: GuardianDecision = {
+              action: "block",
+              ruleIds: ["GG-PROVIDER-FAILURE"],
+              explanation: "The generated reply could not be verified.",
+            };
+            flight.record("provider_failed", "blocked", output.ruleIds);
+            return gatedGuardianResponse(
+              { ...policy, result: "provider_failed" },
+              flight.snapshot(),
+              guardian,
+              output,
+              "Guardian could not verify a reply, so no generated text was released. Please retry.",
+              payload,
+            );
+          }
+        }
         const result = streamText({
           model,
           // SDK defaults may log raw provider errors; emit no content diagnostics.
@@ -177,8 +342,18 @@ export const Route = createFileRoute("/api/chat")({
                 transient: true,
               });
               writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
+              writer.write({
+                type: "data-guardian-mode",
+                data: { ...policy, result: "observed" },
+                transient: true,
+              });
               writer.write({ type: "data-send-payload", data: payload, transient: true });
-              writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
+              writer.merge(
+                result.toUIMessageStream({
+                  originalMessages: messages as UIMessage[],
+                  onError: () => "Chat unavailable. Your saved text is unchanged.",
+                }),
+              );
             },
           }),
         });
