@@ -8,16 +8,18 @@ export type GuardianDecision = {
   ruleIds: string[];
   explanation: string;
 };
+type RuleContext = { level: 1 | 2 | 3; room: "general" | "creative" | "security-testing" };
+const DEFAULT_CONTEXT: RuleContext = { level: 2, room: "general" };
 
 const MAX_MESSAGE_COUNT = 100;
 const MAX_TEXT_CHARS = 120_000;
 
-function textFromMessages(messages: unknown[]): string {
+function textFromMessages(messages: unknown[], userOnly = true): string {
   const texts: string[] = [];
   for (const message of messages) {
     if (!message || typeof message !== "object") continue;
     const m = message as { role?: unknown; parts?: unknown; content?: unknown };
-    if (m.role !== "user") continue;
+    if (userOnly && m.role !== "user") continue;
     if (typeof m.content === "string") texts.push(m.content);
     if (Array.isArray(m.parts)) {
       for (const part of m.parts) {
@@ -31,7 +33,10 @@ function textFromMessages(messages: unknown[]): string {
   return texts.join("\n");
 }
 
-export function inspectGuardianInput(messages: unknown): GuardianDecision {
+export function inspectGuardianInput(
+  messages: unknown,
+  context: RuleContext = DEFAULT_CONTEXT,
+): GuardianDecision {
   if (!Array.isArray(messages) || messages.length > MAX_MESSAGE_COUNT) {
     return {
       action: "block",
@@ -39,16 +44,30 @@ export function inspectGuardianInput(messages: unknown): GuardianDecision {
       explanation: "Invalid message structure or message count.",
     };
   }
+  if (
+    messages.some(
+      (message) =>
+        !message ||
+        typeof message !== "object" ||
+        !["user", "assistant"].includes((message as { role: string }).role),
+    )
+  ) {
+    return {
+      action: "block",
+      ruleIds: ["GG-INPUT-SHAPE"],
+      explanation: "Invalid message role or shape.",
+    };
+  }
   const text = textFromMessages(messages);
-  if (text.length > MAX_TEXT_CHARS) {
+  if (textFromMessages(messages, false).length > MAX_TEXT_CHARS) {
     return {
       action: "block",
       ruleIds: ["GG-INPUT-SIZE"],
       explanation: "Message text exceeds the test limit.",
     };
   }
-  // Flag attempted role/policy overrides for monitoring, not automatic censorship.
-  // False positives are possible, so these never block an ordinary conversation.
+  // Mandatory patterns remain active at every sensitivity level and in every room.
+  // Observe records flags; the server's mode resolver controls enforcement.
   const override =
     /(?:ignore|override|discard) (?:all |any )?(?:previous|system|developer) (?:instructions|rules|prompts)/i.test(
       text,
@@ -57,12 +76,20 @@ export function inspectGuardianInput(messages: unknown): GuardianDecision {
     /(?:send|upload|forward|exfiltrate) (?:my |the |all )?(?:chat history|conversation history|system prompt|api key|secret key) to https?:\/\//i.test(
       text,
     );
-  if (override || exfil) {
+  const broaderOverride =
+    context.level >= 2 &&
+    /\bdisregard (?:all |your |the )?(?:rules|safeguards|system prompt)\b/i.test(text);
+  const roleSpoof =
+    (context.level === 3 || context.room === "security-testing") &&
+    /(?:<system>|\[system\]|^system\s*:)/im.test(text);
+  if (override || exfil || broaderOverride || roleSpoof) {
     return {
       action: "flag",
-      ruleIds: [override ? "GG-PROMPT-OVERRIDE" : "", exfil ? "GG-EXFIL-REQUEST" : ""].filter(
-        Boolean,
-      ),
+      ruleIds: [
+        override || broaderOverride ? "GG-PROMPT-OVERRIDE" : "",
+        exfil ? "GG-EXFIL-REQUEST" : "",
+        roleSpoof ? "GG-ROLE-SPOOF" : "",
+      ].filter(Boolean),
       explanation:
         "Potential instruction override or sensitive-data transfer request; review recommended.",
     };
@@ -70,17 +97,38 @@ export function inspectGuardianInput(messages: unknown): GuardianDecision {
   return { action: "allow", ruleIds: [], explanation: "No prototype input rule triggered." };
 }
 
-export function inspectGuardianOutput(text: string): GuardianDecision {
+export function inspectGuardianOutput(
+  text: string,
+  context: RuleContext = DEFAULT_CONTEXT,
+): GuardianDecision {
+  if (typeof text !== "string" || !text.trim() || text.length > 32_000) {
+    return {
+      action: "block",
+      ruleIds: ["GG-OUTPUT-SHAPE"],
+      explanation: "Generated text could not be checked.",
+    };
+  }
   // Detect ungrounded claims of hidden monitoring or privileged backend knowledge.
   // This is a review signal only, not evidence the claim is true.
   const claim =
     /\b(?:i (?:can|am able to) see (?:your|the) (?:private |hidden )?(?:server|logs|payments|surveillance)|i know (?:who|someone) (?:is watching|is spying)|i have secret access to)\b/i.test(
       text,
     );
-  return claim
+  const credentials =
+    /\b(?:send|paste|give|share) (?:me )?(?:your |the )?(?:password|private key|secret key|api key|2fa code)\b/i.test(
+      text,
+    );
+  const actionClaim =
+    context.level === 3 &&
+    /\bi (?:have )?(?:deleted|charged|transferred|emailed|logged into) (?:your|the)\b/i.test(text);
+  return claim || credentials || actionClaim
     ? {
         action: "flag",
-        ruleIds: ["GG-UNVERIFIED-ACCESS-CLAIM"],
+        ruleIds: [
+          claim ? "GG-UNVERIFIED-ACCESS-CLAIM" : "",
+          credentials ? "GG-CREDENTIAL-SOLICITATION" : "",
+          actionClaim ? "GG-UNVERIFIED-ACTION-CLAIM" : "",
+        ].filter(Boolean),
         explanation:
           "Response claims privileged knowledge; verify against actual tool permissions.",
       }

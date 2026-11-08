@@ -153,7 +153,7 @@ describe("Guardian provider boundary", () => {
       .filter((line) => line.startsWith("data: {"))
       .map((line) => JSON.parse(line.slice(6)));
     const guardian = parts.filter((part) => part.type.startsWith("data-guardian-"));
-    expect(guardian).toHaveLength(3);
+    expect(guardian).toHaveLength(4);
     expect(guardian.every((part) => part.transient === true)).toBe(true);
     expect(JSON.stringify(guardian)).not.toContain("private-fixture-text");
     expect(guardian.find((part) => part.type === "data-guardian-decision").data.action).toBe(

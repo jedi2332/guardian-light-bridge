@@ -6,9 +6,15 @@ import type { UIMessage } from "ai";
 const chatState = vi.hoisted(() => ({
   onData: null as ((part: { type: string; data: unknown }) => void) | null,
   messages: [] as UIMessage[],
+  transport: null as unknown,
 }));
 vi.mock("@ai-sdk/react", () => ({
-  useChat: (options: { onData: typeof chatState.onData; messages: UIMessage[] }) => {
+  useChat: (options: {
+    onData: typeof chatState.onData;
+    messages: UIMessage[];
+    transport: unknown;
+  }) => {
+    chatState.transport = options.transport;
     chatState.onData = options.onData;
     chatState.messages = options.messages;
     return {
@@ -325,5 +331,59 @@ describe("speech selection", () => {
     expect(localStorage.getItem("war-room:caleb-voice:v1")).toBe("riley");
     expect(localStorage.getItem("war-room:voice-speed:v1")).toBe("turbo");
     expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(1);
+  });
+});
+
+describe("Guardian experiment controls", () => {
+  it("starts in Observe and sends a deliberate switch/dial selection with the next request", () => {
+    render(<WarRoom />);
+    const toggle = screen.getByRole("switch", { name: "Guardian enforcement" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.change(screen.getByRole("slider", { name: "Guardian sensitivity" }), {
+      target: { value: "3" },
+    });
+    const transport = chatState.transport as {
+      prepareSendMessagesRequest: (options: {
+        messages: UIMessage[];
+        body?: Record<string, unknown>;
+      }) => { body: { guardian: unknown } };
+    };
+    const prepared = transport.prepareSendMessagesRequest({
+      messages: [],
+      body: { guardian: { mode: "observe" } },
+    });
+    expect(prepared.body.guardian).toEqual({ mode: "enforce", level: 3, room: "general" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("shows actual server mode, keeps raw diagnostics transient and locks required enforcement", async () => {
+    const { act } = await import("@testing-library/react");
+    const { unmount } = render(<WarRoom />);
+    const run = {
+      mode: "enforce",
+      requestedMode: "observe",
+      level: 3,
+      requestedLevel: 1,
+      room: "general",
+      serverEnforced: true,
+      result: "input_blocked",
+      replyId: "transient-only-fixture",
+    };
+    act(() => chatState.onData?.({ type: "data-guardian-mode", data: run }));
+    const toggle = screen.getByRole("switch", {
+      name: "Guardian enforcement",
+    }) as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.disabled).toBe(true);
+    expect(screen.getByText(/Last request: ENFORCE/)).toBeTruthy();
+    expect(screen.getByText("Raw Guardian data")).toBeTruthy();
+    expect(JSON.stringify(localStorage)).not.toContain("transient-only-fixture");
+    unmount();
+    render(<WarRoom />);
+    expect(
+      screen.getByRole("switch", { name: "Guardian enforcement" }).getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(screen.queryByText(/transient-only-fixture/)).toBeNull();
   });
 });

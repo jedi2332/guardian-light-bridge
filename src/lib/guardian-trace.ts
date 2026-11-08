@@ -8,6 +8,12 @@ export const GUARDIAN_STAGES = [
   "persona_checked",
   "provider_started",
   "response_stream_started",
+  "request_blocked",
+  "provider_completed",
+  "output_checked",
+  "output_blocked",
+  "response_released",
+  "provider_failed",
 ] as const;
 export type GuardianStage = (typeof GUARDIAN_STAGES)[number];
 export type GuardianTraceEvent = {
