@@ -929,10 +929,14 @@ export function WarRoom() {
         className="w-full min-w-0 shrink-0 overflow-x-hidden border-b border-border/60 bg-card/60 text-xs text-foreground"
       >
         <div className="mx-auto w-full min-w-0 max-w-4xl px-4">
-          <details className="min-w-0">
-            <summary className="cursor-pointer list-none break-words py-2 font-semibold text-foreground">
-              Guardian Gateway · {guardianSelection.mode.toUpperCase()} · sensitivity {guardianSelection.level}
-              {guardianRun ? ` · ${guardianRun.result.replaceAll("_", " ")}` : " · Ready for test"}
+          <details className="group min-w-0">
+            <summary className="flex cursor-pointer list-none items-center gap-2 break-words py-2 font-semibold text-foreground">
+              <span className="min-w-0 flex-1">
+                Guardian Gateway · {guardianSelection.mode.toUpperCase()} · sensitivity {guardianSelection.level}
+                {guardianRun ? ` · ${guardianRun.result.replaceAll("_", " ")}` : " · Ready for test"}
+              </span>
+              <span className="shrink-0 text-primary group-open:hidden">Show</span>
+              <span className="hidden shrink-0 text-primary group-open:inline">Hide</span>
             </summary>
             <div className="min-w-0 break-words pb-2 [overflow-wrap:anywhere]">
           <strong>Guardian Gateway · local prototype</strong>
