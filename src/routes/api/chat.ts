@@ -1,4 +1,7 @@
 import { createLovableAiGatewayProvider } from "@/lib/ai-gateway.server";
+import { inspectGuardianInput } from "@/lib/guardian-policy";
+import { createGuardianTrace } from "@/lib/guardian-trace";
+import { createGuardianIncident } from "@/lib/guardian-evidence";
 import { createFileRoute } from "@tanstack/react-router";
 import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, type UIMessage } from "ai";
 import {
@@ -83,9 +86,24 @@ export const Route = createFileRoute("/api/chat")({
         }, { headers: { "Cache-Control": "no-store" } });
       },
       POST: async ({ request }) => {
+        const flight = createGuardianTrace();
+        flight.record("request_received");
         const { messages, persona } = (await request.json()) as ChatRequestBody;
         if (!Array.isArray(messages)) {
           return new Response("Messages are required", { status: 400, headers: { "Cache-Control": "no-store" } });
+        }
+        // Guardian prototype runs before any provider call. No content is logged.
+        const guardian = inspectGuardianInput(messages);
+        flight.record(
+          "input_checked",
+          guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok",
+          guardian.ruleIds,
+        );
+        if (guardian.action === "block") {
+          return Response.json(
+            { error: "Guardian Gateway rejected the request", ruleIds: guardian.ruleIds },
+            { status: 413, headers: { "Cache-Control": "no-store" } },
+          );
         }
         const key = process.env.LOVABLE_API_KEY;
         if (!key) {
@@ -114,6 +132,7 @@ export const Route = createFileRoute("/api/chat")({
           throw e;
         }
 
+        flight.record("persona_checked");
         const gateway = createLovableAiGatewayProvider(key);
         const model = gateway(modelId);
 
@@ -127,6 +146,7 @@ export const Route = createFileRoute("/api/chat")({
           messages: modelMessages,
         };
 
+        flight.record("provider_started");
         const result = streamText({
           model,
           // SDK defaults may log raw provider errors; emit no content diagnostics.
@@ -145,6 +165,18 @@ export const Route = createFileRoute("/api/chat")({
           stream: createUIMessageStream({
             onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
+              flight.record("response_stream_started");
+              writer.write({
+                type: "data-guardian-trace",
+                data: flight.snapshot(),
+                transient: true,
+              });
+              writer.write({
+                type: "data-guardian-incident",
+                data: createGuardianIncident(flight.snapshot(), [guardian]),
+                transient: true,
+              });
+              writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
               writer.write({ type: "data-send-payload", data: payload, transient: true });
               writer.merge(result.toUIMessageStream({ originalMessages: messages as UIMessage[], onError: () => "Chat unavailable. Your saved text is unchanged." }));
             },

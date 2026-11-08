@@ -28,6 +28,9 @@ import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
+import { inspectGuardianOutput, type GuardianDecision } from "@/lib/guardian-policy";
+import type { GuardianTrace } from "@/lib/guardian-trace";
+import type { GuardianIncident } from "@/lib/guardian-evidence";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -547,14 +550,51 @@ export function WarRoom() {
     []
   );
 
+  const [guardianInput, setGuardianInput] = useState<GuardianDecision | null>(null);
+  const [guardianTrace, setGuardianTrace] = useState<GuardianTrace | null>(null);
+  const [guardianIncident, setGuardianIncident] = useState<GuardianIncident | null>(null);
   const { messages, sendMessage, status, setMessages, error } = useChat({
     id: "war-room",
     messages: initialRef.current,
     transport,
     onData: (part) => {
       if (part.type === "data-send-payload" && isSendPayload(part.data)) setLastPayload(part.data);
+      if (
+        part.type === "data-guardian-incident" &&
+        part.data &&
+        typeof part.data === "object" &&
+        "policyFingerprint" in part.data
+      ) {
+        setGuardianIncident(part.data as GuardianIncident);
+      }
+      if (
+        part.type === "data-guardian-trace" &&
+        part.data &&
+        typeof part.data === "object" &&
+        "traceId" in part.data
+      ) {
+        setGuardianTrace(part.data as GuardianTrace);
+      }
+      if (
+        part.type === "data-guardian-decision" &&
+        part.data &&
+        typeof part.data === "object" &&
+        "action" in part.data
+      ) {
+        setGuardianInput(part.data as GuardianDecision);
+      }
     },
   });
+  const guardianOutput = useMemo(() => {
+    const latest = [...messages].reverse().find((m) => m.role === "assistant");
+    if (!latest) return null;
+    return inspectGuardianOutput(
+      latest.parts
+        .filter((p) => p.type === "text")
+        .map((p) => p.text)
+        .join("\n"),
+    );
+  }, [messages]);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
 
@@ -789,6 +829,52 @@ export function WarRoom() {
       {showPrompt && (
         <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
       )}
+      <div
+        role="status"
+        aria-live="polite"
+        className="border-b border-border/60 bg-card/60 px-4 py-2 text-xs text-foreground"
+      >
+        <div className="mx-auto max-w-4xl">
+          <strong>Guardian Gateway · local prototype</strong>
+          <span className="ml-2">
+            Input: {guardianInput ? guardianInput.action.toUpperCase() : "AWAITING TEST"}
+          </span>
+          <span className="ml-3">
+            Output: {guardianOutput ? guardianOutput.action.toUpperCase() : "AWAITING TEST"}
+          </span>
+          {guardianInput?.ruleIds.length || guardianOutput?.ruleIds.length ? (
+            <span className="ml-2">
+              Rules:{" "}
+              {[...(guardianInput?.ruleIds ?? []), ...(guardianOutput?.ruleIds ?? [])].join(", ")}
+            </span>
+          ) : null}
+          <span className="ml-2 text-muted-foreground">
+            Output review is browser-side advisory only, not a server-side block.
+          </span>
+          {guardianIncident && (
+            <span className="ml-2">
+              Policy: {guardianIncident.policyVersion} · {guardianIncident.policyFingerprint} ·{" "}
+              {guardianIncident.severity.toUpperCase()}
+            </span>
+          )}
+          {guardianTrace && (
+            <details className="mt-1">
+              <summary className="cursor-pointer">
+                Flight recorder · {guardianTrace.events.length} events · trace{" "}
+                {guardianTrace.traceId.slice(0, 8)}
+              </summary>
+              <ol className="mt-1 space-y-0.5 pl-4">
+                {guardianTrace.events.map((event, index) => (
+                  <li key={index}>
+                    {event.elapsedMs} ms · {event.stage.replaceAll("_", " ")} ·{" "}
+                    {event.status.toUpperCase()}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
+      </div>
       {/* Header */}
       <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">

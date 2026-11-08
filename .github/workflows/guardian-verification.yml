@@ -1,0 +1,31 @@
+name: Guardian isolated verification
+on:
+  push:
+    branches:
+      - experiment/guardian-gateway-war-room-20261107
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.3'
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Run regression tests
+        run: bun run test
+      - name: Build production assets
+        run: bun run build
+      - name: Lint changed lines against main
+        run: node scripts/lint-changes.mjs
