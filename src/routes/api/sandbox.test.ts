@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tanstack/react-router", () => ({
   createFileRoute: () => (options: unknown) => ({ options }),
@@ -37,6 +37,9 @@ const tts = (TtsRoute.options as unknown as { server: { handlers: { POST: Handle
   .handlers;
 const post = (path: string, body: unknown) => ({
   request: new Request(`http://localhost${path}`, { method: "POST", body: JSON.stringify(body) }),
+});
+beforeEach(() => {
+  vi.stubEnv("GUARDIAN_MODE", "observe");
 });
 afterEach(() => {
   vi.unstubAllGlobals();

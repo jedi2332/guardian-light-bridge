@@ -7,9 +7,9 @@ import {
 import { inspectGuardianInput, inspectGuardianOutput } from "./guardian-policy";
 
 describe("server-approved Guardian dial", () => {
-  it("defaults to Observe, Balanced, General", () => {
+  it("defaults to Enforce, Balanced, General", () => {
     expect(resolveGuardianPolicy(undefined, {})).toMatchObject({
-      mode: "observe",
+      mode: "enforce",
       level: 2,
       room: "general",
     });

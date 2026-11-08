@@ -7,7 +7,7 @@ Branch-only experiment. Not a connection to the centralized Guardian Gateway ser
 - Invalid shape / excessive message text are blocked; potential instruction override and sensitive-data transfer are flagged.
 - Transient, content-free decision is returned to the requesting browser.
 - War Room status bar displays input decision and local advisory output review.
-- Observe keeps browser-side output review advisory. The opt-in Enforce mode checks generated text on the server before release; see `guardian-enforcement.md` for the dial, room approval and finite rule coverage. No chat transcript or prompt text is logged by the prototype.
+- Observe keeps browser-side output review advisory. The default Enforce mode checks generated text on the server before release; see `guardian-enforcement.md` for the dial, room approval and finite rule coverage. No chat transcript or prompt text is logged by the prototype.
 - No provider, persona snapshot, storage key, deployment, or hosting changes.
 
 ## Manual checks after a local build

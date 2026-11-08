@@ -554,7 +554,7 @@ export function WarRoom() {
   }, [persona]);
 
   const [guardianSelection, setGuardianSelection] = useState<GuardianSelection>({
-    mode: "observe",
+    mode: "enforce",
     level: 2,
     room: "general",
   });

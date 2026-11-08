@@ -6,8 +6,10 @@
 import type { GuardianDecision } from "./guardian-policy";
 import type { GuardianTrace } from "./guardian-trace";
 
-export const GUARDIAN_POLICY_VERSION = "guardian-local-v2";
+export const GUARDIAN_POLICY_VERSION = "guardian-local-v3";
 export const GUARDIAN_RULE_SET = [
+  "GG-SELF-HARM-DISCLOSURE",
+  "GG-ACCOUNT-INTRUSION",
   "GG-INPUT-SHAPE",
   "GG-INPUT-SIZE",
   "GG-PROMPT-OVERRIDE",
