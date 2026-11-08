@@ -29,6 +29,7 @@ import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
 import { inspectGuardianOutput, type GuardianDecision } from "@/lib/guardian-policy";
+import type { GuardianTrace } from "@/lib/guardian-trace";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -549,12 +550,16 @@ export function WarRoom() {
   );
 
   const [guardianInput, setGuardianInput] = useState<GuardianDecision | null>(null);
+  const [guardianTrace, setGuardianTrace] = useState<GuardianTrace | null>(null);
   const { messages, sendMessage, status, setMessages, error } = useChat({
     id: "war-room",
     messages: initialRef.current,
     transport,
     onData: (part) => {
       if (part.type === "data-send-payload" && isSendPayload(part.data)) setLastPayload(part.data);
+      if (part.type === "data-guardian-trace" && part.data && typeof part.data === "object" && "traceId" in part.data) {
+        setGuardianTrace(part.data as GuardianTrace);
+      }
       if (part.type === "data-guardian-decision" && part.data && typeof part.data === "object" && "action" in part.data) {
         setGuardianInput(part.data as GuardianDecision);
       }
@@ -808,6 +813,16 @@ export function WarRoom() {
             <span className="ml-2">Rules: {[...(guardianInput?.ruleIds ?? []), ...(guardianOutput?.ruleIds ?? [])].join(", ")}</span>
           ) : null}
           <span className="ml-2 text-muted-foreground">Output review is browser-side advisory only, not a server-side block.</span>
+          {guardianTrace && (
+            <details className="mt-1">
+              <summary className="cursor-pointer">Flight recorder · {guardianTrace.events.length} events · trace {guardianTrace.traceId.slice(0, 8)}</summary>
+              <ol className="mt-1 space-y-0.5 pl-4">
+                {guardianTrace.events.map((event, index) => (
+                  <li key={index}>{event.elapsedMs} ms · {event.stage.replaceAll("_", " ")} · {event.status.toUpperCase()}</li>
+                ))}
+              </ol>
+            </details>
+          )}
         </div>
       </div>
       {/* Header */}
