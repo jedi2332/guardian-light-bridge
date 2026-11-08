@@ -31,6 +31,13 @@ import { mergeSavedMessages } from "@/lib/room-recovery";
 import { inspectGuardianOutput, type GuardianDecision } from "@/lib/guardian-policy";
 import type { GuardianTrace } from "@/lib/guardian-trace";
 import type { GuardianIncident } from "@/lib/guardian-evidence";
+import {
+  CALEB_VOICE_KEY,
+  SPEECH_MODEL_KEY,
+  loadSpeechPreferences,
+  voiceCachePrefix,
+  type SpeechPreferences,
+} from "@/lib/back-room/speech-options";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -72,11 +79,6 @@ const DRAFT_KEY = "war-room:draft:v1";
 const PERSONA_KEY = "war-room:persona:v1";
 const MESSAGE_PERSONAS_KEY = "war-room:message-personas:v1";
 const VOICES_KEY = "war-room:voices-on:v1";
-const VOICE_SPEED_KEY = "war-room:voice-speed:v1";
-function getVoicePlaybackRate(): number {
-  if (typeof window === "undefined") return 1;
-  return window.localStorage.getItem(VOICE_SPEED_KEY) === "turbo" ? 1.2 : 1;
-}
 const VOICES_PREF_VERSION_KEY = "war-room:voices-pref-version:v1";
 const VOICES_PREF_VERSION = "2";
 const DB_NAME = "war-room-persistence";
@@ -158,7 +160,6 @@ function loadVoicePreference(): boolean {
 type CachedVoiceClip = { blob: Blob; provider: string | null };
 
 const MAX_VOICE_CACHE_ITEMS = 36;
-const VOICE_CACHE_PREFIX = "tts-clip";
 const voiceClipMemory = new Map<string, CachedVoiceClip>();
 const voiceClipRequests = new Map<string, Promise<CachedVoiceClip>>();
 
@@ -186,8 +187,9 @@ async function sha256Hex(input: string): Promise<string> {
 async function voiceCacheKey(
   persona: "kaleb" | "irony",
   text: string,
+  preferences: SpeechPreferences = loadSpeechPreferences(),
 ): Promise<string> {
-  return `${VOICE_CACHE_PREFIX}:${persona}:${await sha256Hex(cleanVoiceText(text))}`;
+  return `${voiceCachePrefix(persona, preferences)}:${await sha256Hex(cleanVoiceText(text))}`;
 }
 
 function rememberVoiceClip(key: string, clip: CachedVoiceClip) {
@@ -268,7 +270,8 @@ async function getVoiceClip(
 ): Promise<CachedVoiceClip> {
   const clean = cleanVoiceText(text);
   if (!clean) throw new Error("No speakable text");
-  const key = await voiceCacheKey(persona, clean);
+  const preferences = loadSpeechPreferences();
+  const key = await voiceCacheKey(persona, clean, preferences);
   const cached = await readCachedVoiceClip(key);
   if (cached?.provider === "elevenlabs") return cached;
   const existing = voiceClipRequests.get(key);
@@ -277,7 +280,7 @@ async function getVoiceClip(
   const request = fetch("/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ persona, text: clean }),
+    body: JSON.stringify({ persona, text: clean, ...preferences }),
     signal,
   })
     .then(async (res) => {
@@ -510,9 +513,15 @@ export function WarRoom() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
-  const [voiceSpeed, setVoiceSpeed] = useState<"original" | "turbo">(() =>
-    typeof window !== "undefined" && window.localStorage.getItem(VOICE_SPEED_KEY) === "turbo" ? "turbo" : "original"
-  );
+  const [speechPreferences, setSpeechPreferences] = useState(loadSpeechPreferences);
+  const speechKey = `${speechPreferences.mode}:${speechPreferences.calebVoice}`;
+  const changeSpeechPreferences = (next: SpeechPreferences) => {
+    stopAllVoicePlayback();
+    setAutoVoiceMessageId(null);
+    window.localStorage.setItem(SPEECH_MODEL_KEY, next.mode);
+    window.localStorage.setItem(CALEB_VOICE_KEY, next.calebVoice);
+    setSpeechPreferences(next);
+  };
   const [messagePersonas, setMessagePersonas] = useState<Record<string, PersonaKey>>(() => {
     if (typeof window === "undefined") return {};
     try {
@@ -924,20 +933,38 @@ export function WarRoom() {
             </Button>
             <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
               <Volume2 className="h-3.5 w-3.5" />
-              <span>Voice switcher</span>
+              <span>Speech model</span>
               <select
-                aria-label="Voice playback speed"
-                value={voiceSpeed}
-                onChange={(event) => {
-                  const next = event.target.value === "turbo" ? "turbo" : "original";
-                  setVoiceSpeed(next);
-                  window.localStorage.setItem(VOICE_SPEED_KEY, next);
-                  stopAllVoicePlayback();
-                }}
+                aria-label="Speech model"
+                title="Turbo uses lower-cost Flash v2.5 synthesis at normal playback speed"
+                value={speechPreferences.mode}
+                onChange={(event) =>
+                  changeSpeechPreferences({
+                    ...speechPreferences,
+                    mode: event.target.value === "original" ? "original" : "turbo",
+                  })
+                }
                 className="rounded bg-background px-1 py-1 text-foreground"
               >
                 <option value="original">Original</option>
-                <option value="turbo">Turbo</option>
+                <option value="turbo">Turbo / Flash</option>
+              </select>
+            </label>
+            <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
+              <span>Caleb voice</span>
+              <select
+                aria-label="Caleb voice"
+                value={speechPreferences.calebVoice}
+                onChange={(event) =>
+                  changeSpeechPreferences({
+                    ...speechPreferences,
+                    calebVoice: event.target.value === "riley" ? "riley" : "chris",
+                  })
+                }
+                className="rounded bg-background px-1 py-1 text-foreground"
+              >
+                <option value="chris">Chris (original)</option>
+                <option value="riley">Riley</option>
               </select>
             </label>
             <Button variant="ghost"
@@ -1097,17 +1124,23 @@ export function WarRoom() {
                             return (
                               <>
                                 <PlayVoiceButton
+                                    key={`play:${speechKey}`}
                                   message={m}
                                   persona={msgPersona}
                                   autoPlay={autoVoiceMessageId === m.id}
                                   onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
                                 />
-                                <DownloadVoiceButton message={m} persona={msgPersona} />
+                                  <DownloadVoiceButton
+                                    key={`save:${speechKey}`}
+                                    message={m}
+                                    persona={msgPersona}
+                                  />
                               </>
                             );
                           }
                           return (
                             <PlayRoomButton
+                                key={`room:${speechKey}`}
                               message={m}
                               autoPlay={autoVoiceMessageId === m.id}
                               onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
@@ -1811,11 +1844,12 @@ function PlayVoiceButton({
     setProvider(null);
     try {
       const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
+      if (controller.signal.aborted) return;
       abortControllerRef.current = null;
       const url = URL.createObjectURL(blob);
       objectUrlRef.current = url;
       const audio = new Audio(url);
-      audio.playbackRate = getVoicePlaybackRate();
+      audio.playbackRate = 1;
       audioRef.current = audio;
       setProvider(voiceProvider);
       audio.onended = () => {
@@ -2127,7 +2161,7 @@ function PlayRoomButton({
         const url = URL.createObjectURL(blob);
         objectUrlRef.current = url;
         const audio = new Audio(url);
-      audio.playbackRate = getVoicePlaybackRate();
+        audio.playbackRate = 1;
         audioRef.current = audio;
         audio.onended = () => {
           URL.revokeObjectURL(url);
@@ -2166,6 +2200,7 @@ function PlayRoomButton({
         nextClip = following ? fetchVoiceClip(following.persona, following.text) : null;
         if (nextClip) void nextClip.catch(() => undefined);
         const { blob } = await clip;
+        if (cancelledRef.current) break;
         setCurrent(block.persona);
         setState("playing");
         await playBlob(block.persona, blob);

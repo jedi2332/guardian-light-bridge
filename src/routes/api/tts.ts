@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { personaVoiceLock } from "@/lib/back-room/persona-voice.lock";
+import { speechProfile, type SpeechPreferences } from "@/lib/back-room/speech-options";
 
-type TtsBody = { persona?: unknown; text?: unknown };
+type TtsBody = { persona?: unknown; text?: unknown; mode?: unknown; calebVoice?: unknown };
 type VoicePersona = "kaleb" | "irony";
 type ElevenLabsFailure = { status: number; detail: string };
 
@@ -20,12 +20,13 @@ async function tryElevenLabs(
   persona: VoicePersona,
   clean: string,
   signal: AbortSignal,
+  preferences: SpeechPreferences,
 ): Promise<{ response: Response } | { failure: ElevenLabsFailure }> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
     return { failure: { status: 0, detail: "ElevenLabs connection missing" } };
   }
-  const lock = personaVoiceLock(persona);
+  const lock = speechProfile(persona, preferences);
   try {
     const upstream = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${lock.voiceId}/stream?output_format=mp3_44100_128`,
@@ -44,9 +45,7 @@ async function tryElevenLabs(
       },
     );
     if (!upstream.ok) {
-      console.warn(
-        `[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`,
-      );
+      console.warn(`[tts] ElevenLabs ${upstream.status} for ${persona}, voice unavailable`);
       return {
         failure: {
           status: upstream.status,
@@ -54,14 +53,18 @@ async function tryElevenLabs(
         },
       };
     }
-    return { response: new Response(upstream.body, {
-      headers: {
-        "Content-Type": "audio/mpeg",
-        "Cache-Control": "no-store",
-        "X-Voice-Provider": "elevenlabs",
-        "X-Voice-Locked": "true",
-      },
-    }) };
+    return {
+      response: new Response(upstream.body, {
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Cache-Control": "no-store",
+          "X-Voice-Provider": "elevenlabs",
+          "X-Voice-Locked": "true",
+          "X-Voice-Model": lock.model_id,
+          "X-Voice-Id": lock.voiceId,
+        },
+      }),
+    };
   } catch {
     console.warn("[tts] Branded voice request failed; content omitted.");
     return {
@@ -78,31 +81,61 @@ export const Route = createFileRoute("/api/tts")({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const { persona, text } = (await request.json()) as TtsBody;
+          const { persona, text, mode, calebVoice } = (await request.json()) as TtsBody;
           if (typeof text !== "string" || !text.trim()) {
-            return new Response("Missing text", { status: 400, headers: { "Cache-Control": "no-store" } });
+            return new Response("Missing text", {
+              status: 400,
+              headers: { "Cache-Control": "no-store" },
+            });
           }
           if (persona !== "kaleb" && persona !== "irony") {
-            return new Response(
-              "Voice not wired for this persona",
-              { status: 400, headers: { "Cache-Control": "no-store" } },
-            );
+            return new Response("Voice not wired for this persona", {
+              status: 400,
+              headers: { "Cache-Control": "no-store" },
+            });
           }
+          if (
+            (mode !== undefined && mode !== "original" && mode !== "turbo") ||
+            (calebVoice !== undefined && calebVoice !== "chris" && calebVoice !== "riley")
+          ) {
+            return new Response("Unsupported speech option", {
+              status: 400,
+              headers: { "Cache-Control": "no-store" },
+            });
+          }
+          const preferences: SpeechPreferences = {
+            mode: mode === "turbo" ? "turbo" : "original",
+            calebVoice: calebVoice === "riley" ? "riley" : "chris",
+          };
           const clean = cleanForTTS(text);
           if (!clean) {
-            return new Response("No speakable text", { status: 400, headers: { "Cache-Control": "no-store" } });
+            return new Response("No speakable text", {
+              status: 400,
+              headers: { "Cache-Control": "no-store" },
+            });
           }
-          const el = await tryElevenLabs(persona, clean, request.signal);
+          const el = await tryElevenLabs(persona, clean, request.signal, preferences);
           if ("response" in el) return el.response;
-          return new Response("Branded voice unavailable. Your text is unchanged; no substitute voice was generated.", {
-            status: 503,
-            headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Voice-Provider": "elevenlabs", "X-Voice-Available": "false" },
-          });
+          return new Response(
+            "Branded voice unavailable. Your text is unchanged; no substitute voice was generated.",
+            {
+              status: 503,
+              headers: {
+                "Content-Type": "text/plain; charset=utf-8",
+                "Cache-Control": "no-store",
+                "X-Voice-Provider": "elevenlabs",
+                "X-Voice-Available": "false",
+              },
+            },
+          );
         } catch {
           if (request.signal.aborted) {
             return new Response(null, { status: 499, headers: { "Cache-Control": "no-store" } });
           }
-          return new Response("Speech request could not be processed", { status: 400, headers: { "Cache-Control": "no-store" } });
+          return new Response("Speech request could not be processed", {
+            status: 400,
+            headers: { "Cache-Control": "no-store" },
+          });
         }
       },
     },
