@@ -41,9 +41,7 @@ export function loadSpeechPreferences(): SpeechPreferences {
 
 export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPreferences) {
   const original = personaVoiceLock(persona);
-  // Jed selected Riley for Irony; keep Kaleb's existing selectable voice behavior.
-  const voice =
-    persona === "irony" || preferences.calebVoice === "riley" ? RILEY_VOICE : original;
+  const voice = persona === "kaleb" && preferences.calebVoice === "riley" ? RILEY_VOICE : original;
   return {
     voiceId: voice.voiceId,
     model_id: preferences.mode === "turbo" ? LOWER_COST_MODEL : original.model_id,
