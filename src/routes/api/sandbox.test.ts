@@ -289,8 +289,8 @@ describe("explicit voice and model selection", () => {
       post("/api/tts", { persona: "kaleb", text: "Hello", mode: "turbo", calebVoice: "riley" }),
     );
     expect(response.status).toBe(200);
-    expect(mock.mock.calls[0][0]).toContain("/etmIPb5HGDEg61TyHOPX/stream");
-    expect(response.headers.get("X-Voice-Id")).toBe("etmIPb5HGDEg61TyHOPX");
+    expect(mock.mock.calls[0][0]).toContain("/Y0G5nEDw2qHnUHGmtoM9/stream");
+    expect(response.headers.get("X-Voice-Id")).toBe("Y0G5nEDw2qHnUHGmtoM9");
   });
   it.each([{ mode: "unknown-model" }, { calebVoice: "unapproved-voice" }])(
     "rejects unsupported options before any provider call",
