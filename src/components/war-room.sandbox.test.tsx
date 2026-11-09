@@ -334,58 +334,29 @@ describe("speech selection", () => {
   });
 });
 
-describe("Guardian experiment controls", () => {
-  it("starts in Enforce and sends its switch/dial selection with the next request", () => {
+describe("normal room requests", () => {
+  it("leaves policy selection to the server instead of sending testing controls", () => {
     render(<WarRoom />);
-    const toggle = screen.getByRole("switch", { name: "Guardian enforcement" });
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    fireEvent.change(screen.getByRole("slider", { name: "Guardian sensitivity" }), {
-      target: { value: "3" },
-    });
     const transport = chatState.transport as {
       prepareSendMessagesRequest: (options: {
         messages: UIMessage[];
-        body?: Record<string, unknown>;
-      }) => { body: { guardian: unknown } };
+      }) => { body: Record<string, unknown> };
     };
-    const prepared = transport.prepareSendMessagesRequest({
-      messages: [],
-      body: { guardian: { mode: "observe" } },
-    });
-    expect(prepared.body.guardian).toEqual({ mode: "enforce", level: 3, room: "general" });
+    const prepared = transport.prepareSendMessagesRequest({ messages: [] });
+    expect(prepared.body).not.toHaveProperty("guardian");
+    expect(prepared.body.persona).toBe("room");
     expect(fetch).not.toHaveBeenCalled();
   });
-  it("shows actual server mode, keeps raw diagnostics transient and locks required enforcement", async () => {
+  it("still prevents speech for a server-blocked reply without persisting diagnostic data", async () => {
     const { act } = await import("@testing-library/react");
-    const { unmount } = render(<WarRoom />);
-    const run = {
-      mode: "enforce",
-      requestedMode: "observe",
-      level: 3,
-      requestedLevel: 1,
-      room: "general",
-      serverEnforced: true,
-      result: "input_blocked",
-      replyId: "transient-only-fixture",
-    };
-    act(() => chatState.onData?.({ type: "data-guardian-mode", data: run }));
-    const toggle = screen.getByRole("switch", {
-      name: "Guardian enforcement",
-    }) as HTMLButtonElement;
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    expect(toggle.disabled).toBe(true);
-    expect(screen.getByText(/Last request: ENFORCE/)).toBeTruthy();
-    expect(screen.getByText("Raw Guardian data")).toBeTruthy();
-    expect(JSON.stringify(localStorage)).not.toContain("transient-only-fixture");
-    unmount();
     render(<WarRoom />);
-    expect(
-      screen.getByRole("switch", { name: "Guardian enforcement" }).getAttribute("aria-checked"),
-    ).toBe("true");
-    expect(screen.queryByText(/transient-only-fixture/)).toBeNull();
+    act(() => chatState.onData?.({
+      type: "data-guardian-mode",
+      data: { mode: "enforce", result: "input_blocked", replyId: "old-irony" },
+    }));
+    expect(screen.queryByRole("button", { name: "Hear Irony" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download irony MP3" })).toBeNull();
+    expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(2);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
