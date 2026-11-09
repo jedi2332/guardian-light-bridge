@@ -167,6 +167,8 @@ function cleanVoiceText(text: string): string {
   return text
     .replace(/\[SFX:[^\]]*\]/gi, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
+    // Never speak the speaker's name label ("Kaleb:", "Irony:") — gold standard duo rule.
+    .replace(/(^|\n)[ \t>#*_-]*(?:Kaleb|Caleb|Irony|Sophie)(?:\s*\([^)\n]*\))?\s*:\s*/gi, "$1")
     .replace(/[*_`>#]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -1064,7 +1066,11 @@ export function WarRoom() {
                           !(guardianRun?.replyId === m.id && guardianRun.result !== "released") &&
                           (() => {
                           const msgPersona = messagePersonas[m.id] ?? persona;
-                          if (msgPersona === "kaleb" || msgPersona === "irony") {
+                          // A two-voice reply always plays as the Room (each voice reads only its own part),
+                          // even if the message was tagged to one persona; otherwise Irony reads "Kaleb:" aloud.
+                          const roomBlocks = parseRoomBlocks(m.parts.map((p) => (p.type === "text" ? p.text : "")).join(""));
+                          const isDuo = new Set(roomBlocks.map((b) => b.persona)).size > 1;
+                          if (!isDuo && (msgPersona === "kaleb" || msgPersona === "irony")) {
                             return (
                               <>
                                 <PlayVoiceButton
