@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { speechProfile, type SpeechPreferences } from "@/lib/back-room/speech-options";
+import { isCalebVoice, speechProfile, type SpeechPreferences } from "@/lib/back-room/speech-options";
 
 type TtsBody = { persona?: unknown; text?: unknown; mode?: unknown; calebVoice?: unknown };
 type VoicePersona = "kaleb" | "irony";
@@ -96,7 +96,7 @@ export const Route = createFileRoute("/api/tts")({
           }
           if (
             (mode !== undefined && mode !== "original" && mode !== "turbo") ||
-            (calebVoice !== undefined && calebVoice !== "chris" && calebVoice !== "riley")
+            (calebVoice !== undefined && !isCalebVoice(calebVoice))
           ) {
             return new Response("Unsupported speech option", {
               status: 400,
@@ -105,7 +105,7 @@ export const Route = createFileRoute("/api/tts")({
           }
           const preferences: SpeechPreferences = {
             mode: mode === "turbo" ? "turbo" : "original",
-            calebVoice: calebVoice === "riley" ? "riley" : "chris",
+            calebVoice: isCalebVoice(calebVoice) ? calebVoice : "chris",
           };
           const clean = cleanForTTS(text);
           if (!clean) {

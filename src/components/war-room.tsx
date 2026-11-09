@@ -31,6 +31,8 @@ import { mergeSavedMessages } from "@/lib/room-recovery";
 import type { GuardianRun } from "@/lib/guardian-controls";
 import {
   CALEB_VOICE_KEY,
+  CALEB_VOICE_OPTIONS,
+  isCalebVoice,
   SPEECH_MODEL_KEY,
   loadSpeechPreferences,
   voiceCachePrefix,
@@ -863,45 +865,50 @@ export function WarRoom() {
               )}
               {voicesOn ? "Voices on" : "Voices off"}
             </Button>
-            <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
-              <Volume2 className="h-3.5 w-3.5" />
-              <span>Speech model</span>
-              <select
-                aria-label="Speech model"
-                title="Turbo uses lower-cost Flash v2.5 synthesis at normal playback speed"
-                value={speechPreferences.mode}
-                onChange={(event) =>
-                  changeSpeechPreferences({
-                    ...speechPreferences,
-                    mode: event.target.value === "original" ? "original" : "turbo",
-                  })
-                }
-                className="rounded bg-background px-1 py-1 text-foreground"
-              >
-                <option value="original">Original</option>
-                <option value="turbo">Turbo / Flash</option>
-              </select>
-            </label>
-            <label className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2 py-1 text-xs text-foreground">
-              <span>Kaleb voice</span>
-              <select
-                aria-label="Caleb voice"
-                value={speechPreferences.calebVoice}
-                onChange={(event) =>
-                  changeSpeechPreferences({
-                    ...speechPreferences,
-                    calebVoice: event.target.value === "riley" ? "riley" : "chris",
-                  })
-                }
-                className="rounded bg-background px-1 py-1 text-foreground"
-              >
-                <option value="chris">Chris (original)</option>
-                <option value="riley">Riley</option>
-              </select>
-            </label>
-            <span className="inline-flex items-center rounded-md border border-persona-irony/40 px-2 py-1 text-xs text-persona-irony">
-              Irony voice · Jessica
-            </span>
+            <details className="relative">
+              <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground">
+                <Volume2 className="h-3.5 w-3.5" />
+                Voice: {CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}
+              </summary>
+              <div className="absolute left-0 z-30 mt-1 flex w-56 flex-col gap-2 rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg">
+                <label className="flex flex-col gap-1">
+                  <span>Kaleb voice</span>
+                  <select
+                    aria-label="Caleb voice"
+                    value={speechPreferences.calebVoice}
+                    onChange={(event) =>
+                      changeSpeechPreferences({
+                        ...speechPreferences,
+                        calebVoice: isCalebVoice(event.target.value) ? event.target.value : "chris",
+                      })
+                    }
+                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
+                  >
+                    {Object.entries(CALEB_VOICE_OPTIONS).map(([value, option]) => (
+                      <option key={value} value={value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span>Quality</span>
+                  <select
+                    aria-label="Speech model"
+                    value={speechPreferences.mode}
+                    onChange={(event) =>
+                      changeSpeechPreferences({
+                        ...speechPreferences,
+                        mode: event.target.value === "original" ? "original" : "turbo",
+                      })
+                    }
+                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
+                  >
+                    <option value="original">Original (best)</option>
+                    <option value="turbo">Turbo / Flash (cheaper)</option>
+                  </select>
+                </label>
+                <span>Irony voice · Jessica</span>
+              </div>
+            </details>
             <Button variant="ghost"
               onClick={() => setShowPrompt(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"

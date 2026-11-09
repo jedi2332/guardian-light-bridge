@@ -1,7 +1,20 @@
 import { personaVoiceLock } from "./persona-voice.lock";
 
 export type SpeechMode = "original" | "turbo";
-export type CalebVoice = "chris" | "riley";
+export const CALEB_VOICE_OPTIONS = {
+  chris: { label: "Chris (original)", voiceId: "iP95p4xoKVk53GoZ742B" },
+  riley: { label: "Riley (Laura)", voiceId: "FGY2WhTYpPnrIDTdsKH5" },
+  sarah: { label: "Sarah", voiceId: "EXAVITQu4vr4xnSDxMaL" },
+  matilda: { label: "Matilda", voiceId: "XrExE9yKIg1WjnnlVkGX" },
+  lily: { label: "Lily", voiceId: "pFZP5JQG7iQjIQuC4Bku" },
+  alice: { label: "Alice", voiceId: "Xb7hH8MSUJpSbSDYk0k2" },
+  brian: { label: "Brian", voiceId: "nPczCjzI2devNBz1zQrb" },
+  liam: { label: "Liam", voiceId: "TX3LPaxmHKxFdv7VOQHJ" },
+} as const;
+export type CalebVoice = keyof typeof CALEB_VOICE_OPTIONS;
+export function isCalebVoice(value: unknown): value is CalebVoice {
+  return typeof value === "string" && Object.hasOwn(CALEB_VOICE_OPTIONS, value);
+}
 export type SpeechPreferences = { mode: SpeechMode; calebVoice: CalebVoice };
 export const SPEECH_MODEL_KEY = "war-room:voice-model:v1";
 export const CALEB_VOICE_KEY = "war-room:caleb-voice:v1";
@@ -29,10 +42,10 @@ export function loadSpeechPreferences(): SpeechPreferences {
         window.localStorage.getItem(SPEECH_MODEL_KEY) === "original"
           ? "original"
           : "turbo",
-      calebVoice:
-        typeof window !== "undefined" && window.localStorage.getItem(CALEB_VOICE_KEY) === "riley"
-          ? "riley"
-          : "chris",
+      calebVoice: (() => {
+        const saved = typeof window !== "undefined" ? window.localStorage.getItem(CALEB_VOICE_KEY) : null;
+        return isCalebVoice(saved) ? saved : "chris";
+      })(),
     };
   } catch {
     return { mode: "turbo", calebVoice: "chris" };
@@ -41,7 +54,11 @@ export function loadSpeechPreferences(): SpeechPreferences {
 
 export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPreferences) {
   const original = personaVoiceLock(persona);
-  const voice = persona === "kaleb" && preferences.calebVoice === "riley" ? RILEY_VOICE : original;
+  const choice = preferences.calebVoice;
+  const voice =
+    persona !== "kaleb" || choice === "chris"
+      ? original
+      : { voiceId: CALEB_VOICE_OPTIONS[choice].voiceId, voice_settings: RILEY_VOICE.voice_settings };
   return {
     voiceId: voice.voiceId,
     model_id: preferences.mode === "turbo" ? LOWER_COST_MODEL : original.model_id,
