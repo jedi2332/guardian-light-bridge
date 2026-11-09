@@ -2033,11 +2033,16 @@ function parseRoomBlocks(
 ): Array<{ persona: "kaleb" | "irony"; text: string }> {
   const clean = text.replace(/\r/g, "");
   // Match "**Kaleb:** ..." or "Kaleb: ..." up to the next pillar header or EOF.
-  const re = /(?:\*\*)?(Kaleb|Irony|Vee)(?:\*\*)?:\s*([\s\S]*?)(?=(?:\n\s*(?:\*\*)?(?:Kaleb|Irony|Vee)(?:\*\*)?:)|$)/gi;
+  // Accept nicknames and decorated headers ("🍊 **Caleb:**", "Irony (Sophie):").
+  const NAME = "Kaleb|Caleb|Irony|Sophie|Vee";
+  const head = (group: string) =>
+    `(?:^|\\n)[ \\t>#*_\\-]*(?:[^\\w\\n\\s]{1,3}\\s*)?(?:\\*\\*)?${group}(?:\\s*\\([^)\\n]*\\))?(?:\\*\\*)?\\s*[:\\u2014]\\s*(?:\\*\\*)?`;
+  const re = new RegExp(`${head(`(${NAME})`)}([\\s\\S]*?)(?=${head(`(?:${NAME})`)}|$)`, "gi");
   const blocks: Array<{ persona: "kaleb" | "irony"; text: string }> = [];
   let match: RegExpExecArray | null;
   while ((match = re.exec(clean)) !== null) {
-    const name = match[1].toLowerCase();
+    const raw = match[1].toLowerCase();
+    const name = raw === "caleb" ? "kaleb" : raw === "sophie" ? "irony" : raw;
     const body = match[2].replace(/\*\*/g, "").trim();
     if (name !== "kaleb" && name !== "irony") continue;
     if (!body || /^\[?PASS\]?\.?$/i.test(body)) continue;
@@ -2127,6 +2132,7 @@ function PlayRoomButton({
   const cancelledRef = useRef(false);
   const abortControllersRef = useRef<Set<AbortController>>(new Set());
   const lastAutoPlayKeyRef = useRef<string | null>(null);
+  const roomAudioElementRef = useRef<HTMLAudioElement | null>(null);
 
   const fullText = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
@@ -2168,7 +2174,11 @@ function PlayRoomButton({
       try {
         const url = URL.createObjectURL(blob);
         objectUrlRef.current = url;
-        const audio = new Audio(url);
+        // One reused element: mobile only blesses an element played in a tap,
+        // so a fresh new Audio() for Sophie's half gets silently rejected.
+        const audio = roomAudioElementRef.current ?? new Audio();
+        roomAudioElementRef.current = audio;
+        audio.src = url;
         audio.playbackRate = 1;
         audioRef.current = audio;
         audio.onended = () => {
@@ -2182,7 +2192,13 @@ function PlayRoomButton({
           objectUrlRef.current = null;
           reject(new Error(`Playback failed for ${persona}`));
         };
-        audio.play().catch(reject);
+        audio.play().catch(() => {
+          // playWithRetry: wait 200ms, unmute, try once more.
+          window.setTimeout(() => {
+            audio.muted = false;
+            audio.play().catch(reject);
+          }, 200);
+        });
       } catch (err) {
         reject(err as Error);
       }
