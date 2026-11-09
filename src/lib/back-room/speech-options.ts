@@ -10,8 +10,8 @@ export const CALEB_VOICE_KEY = "war-room:caleb-voice:v1";
 // This selects synthesis, never playbackRate. Original locks remain unchanged.
 export const LOWER_COST_MODEL = "eleven_flash_v2_5";
 export const RILEY_VOICE = {
-  name: "Boo",
-  voiceId: "Y0G5nEDw2qHnUHGmtoM9",
+  name: "Laura",
+  voiceId: "FGY2WhTYpPnrIDTdsKH5",
   voice_settings: {
     stability: 0.4,
     similarity_boost: 0.85,
