@@ -19,9 +19,10 @@ export type SpeechPreferences = { mode: SpeechMode; calebVoice: CalebVoice };
 export const SPEECH_MODEL_KEY = "war-room:voice-model:v1";
 export const CALEB_VOICE_KEY = "war-room:caleb-voice:v1";
 
-// ElevenLabs recommends Flash v2.5 as the replacement for legacy Turbo v2.5.
-// This selects synthesis, never playbackRate. Original locks remain unchanged.
-export const LOWER_COST_MODEL = "eleven_flash_v2_5";
+// Keep the existing browser preference values, but move both choices to the
+// current v4 family. v4 Turbo is the expressive real-time, half-price tier.
+export const HIGH_QUALITY_MODEL = "eleven_v4";
+export const LOWER_COST_MODEL = "eleven_v4_turbo";
 export const RILEY_VOICE = {
   name: "Laura",
   voiceId: "FGY2WhTYpPnrIDTdsKH5",
@@ -43,7 +44,8 @@ export function loadSpeechPreferences(): SpeechPreferences {
           ? "original"
           : "turbo",
       calebVoice: (() => {
-        const saved = typeof window !== "undefined" ? window.localStorage.getItem(CALEB_VOICE_KEY) : null;
+        const saved =
+          typeof window !== "undefined" ? window.localStorage.getItem(CALEB_VOICE_KEY) : null;
         return isCalebVoice(saved) ? saved : "chris";
       })(),
     };
@@ -58,11 +60,19 @@ export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPre
   const voice =
     persona !== "kaleb" || choice === "chris"
       ? original
-      : { voiceId: CALEB_VOICE_OPTIONS[choice].voiceId, voice_settings: RILEY_VOICE.voice_settings };
+      : {
+          voiceId: CALEB_VOICE_OPTIONS[choice].voiceId,
+          voice_settings: RILEY_VOICE.voice_settings,
+        };
   return {
     voiceId: voice.voiceId,
-    model_id: preferences.mode === "turbo" ? LOWER_COST_MODEL : original.model_id,
-    voice_settings: voice.voice_settings,
+    model_id: preferences.mode === "turbo" ? LOWER_COST_MODEL : HIGH_QUALITY_MODEL,
+    // Eleven v4 accepts Stability and Similarity only. Do not carry over the
+    // v2 Style, Speed or Speaker Boost controls; playback remains at 1x.
+    voice_settings: {
+      stability: voice.voice_settings.stability,
+      similarity_boost: voice.voice_settings.similarity_boost,
+    },
   };
 }
 
@@ -70,10 +80,25 @@ export function voiceCachePrefix(
   persona: "kaleb" | "irony",
   preferences: SpeechPreferences,
 ): string {
-  // Keep Kaleb's original Chris clips addressable; changed voice profiles get additive keys.
-  if (preferences.mode === "original" && persona === "kaleb" && preferences.calebVoice === "chris") {
-    return "tts-clip:kaleb";
-  }
   const profile = speechProfile(persona, preferences);
   return `tts-clip:${persona}:${profile.model_id}:${profile.voiceId}`;
+}
+
+export function legacyVoiceCachePrefixes(
+  persona: "kaleb" | "irony",
+  preferences: SpeechPreferences,
+): string[] {
+  const voiceId = speechProfile(persona, preferences).voiceId;
+  if (preferences.mode === "turbo") {
+    return ["eleven_flash_v2_5", "eleven_turbo_v2_5"].map(
+      (model) => `tts-clip:${persona}:${model}:${voiceId}`,
+    );
+  }
+  if (persona === "kaleb" && preferences.calebVoice === "chris") {
+    return ["tts-clip:kaleb"];
+  }
+  return [
+    `tts-clip:${persona}:eleven_multilingual_v2:${voiceId}`,
+    ...(persona === "irony" ? ["tts-clip:irony"] : []),
+  ];
 }

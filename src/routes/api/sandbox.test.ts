@@ -236,8 +236,11 @@ describe("branded synthesis only", () => {
     expect(fetchMock.mock.calls[0][0]).toContain(lock.voiceId);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       text: "Hello",
-      model_id: "eleven_multilingual_v2",
-      voice_settings: lock.voice_settings,
+      model_id: "eleven_v4",
+      voice_settings: {
+        stability: lock.voice_settings.stability,
+        similarity_boost: lock.voice_settings.similarity_boost,
+      },
     });
     expect(response.headers.get("Content-Type")).toBe("audio/mpeg");
     expect(await response.text()).toBe("ID3mock");
@@ -277,9 +280,11 @@ describe("explicit voice and model selection", () => {
     );
     expect(response.status).toBe(200);
     const body = JSON.parse(mock.mock.calls[0][1].body);
-    expect(body.model_id).toBe("eleven_flash_v2_5");
-    expect(body.voice_settings.speed).toBe(1);
-    expect(response.headers.get("X-Voice-Model")).toBe("eleven_flash_v2_5");
+    expect(body.model_id).toBe("eleven_v4_turbo");
+    expect(body.voice_settings).not.toHaveProperty("style");
+    expect(body.voice_settings).not.toHaveProperty("speed");
+    expect(body.voice_settings).not.toHaveProperty("use_speaker_boost");
+    expect(response.headers.get("X-Voice-Model")).toBe("eleven_v4_turbo");
   });
   it("routes Caleb to the selected Riley voice rather than substituting Chris", async () => {
     vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");

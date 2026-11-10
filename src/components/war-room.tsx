@@ -34,6 +34,7 @@ import {
   CALEB_VOICE_OPTIONS,
   isCalebVoice,
   SPEECH_MODEL_KEY,
+  legacyVoiceCachePrefixes,
   loadSpeechPreferences,
   voiceCachePrefix,
   type SpeechPreferences,
@@ -186,12 +187,16 @@ async function sha256Hex(input: string): Promise<string> {
   ).join("");
 }
 
-async function voiceCacheKey(
+async function voiceCacheKeys(
   persona: "kaleb" | "irony",
   text: string,
   preferences: SpeechPreferences = loadSpeechPreferences(),
-): Promise<string> {
-  return `${voiceCachePrefix(persona, preferences)}:${await sha256Hex(cleanVoiceText(text))}`;
+): Promise<string[]> {
+  const hash = await sha256Hex(cleanVoiceText(text));
+  return [
+    voiceCachePrefix(persona, preferences),
+    ...legacyVoiceCachePrefixes(persona, preferences),
+  ].map((prefix) => `${prefix}:${hash}`);
 }
 
 function rememberVoiceClip(key: string, clip: CachedVoiceClip) {
@@ -273,9 +278,11 @@ async function getVoiceClip(
   const clean = cleanVoiceText(text);
   if (!clean) throw new Error("No speakable text");
   const preferences = loadSpeechPreferences();
-  const key = await voiceCacheKey(persona, clean, preferences);
-  const cached = await readCachedVoiceClip(key);
-  if (cached?.provider === "elevenlabs") return cached;
+  const [key, ...legacyKeys] = await voiceCacheKeys(persona, clean, preferences);
+  for (const candidateKey of [key, ...legacyKeys]) {
+    const cached = await readCachedVoiceClip(candidateKey);
+    if (cached?.provider === "elevenlabs") return cached;
+  }
   const existing = voiceClipRequests.get(key);
   if (existing) return existing;
 
@@ -904,8 +911,8 @@ export function WarRoom() {
                     }
                     className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
                   >
-                    <option value="original">Original (best)</option>
-                    <option value="turbo">Turbo / Flash (cheaper)</option>
+                    <option value="original">Eleven v4 (best)</option>
+                    <option value="turbo">v4 Turbo (half price)</option>
                   </select>
                 </label>
                 <span>Irony voice · Jessica</span>
@@ -1956,19 +1963,23 @@ function DownloadVoiceButton({
   useEffect(() => {
     if (!text || !visible) return;
     let cancelled = false;
-    let myKey: string | null = null;
+    let myKeys: string[] = [];
     const load = async () => {
       const clean = cleanVoiceText(text);
       if (!clean) return;
-      myKey = await voiceCacheKey(persona, clean);
-      const cached = await readCachedVoiceClip(myKey);
-      if (cancelled || cached?.provider !== "elevenlabs") return;
-      readyRef.current = cached.blob;
-      if (!linkFresh()) void prepareLink(cached.blob);
+      myKeys = await voiceCacheKeys(persona, clean);
+      for (const candidateKey of myKeys) {
+        const cached = await readCachedVoiceClip(candidateKey);
+        if (cached?.provider !== "elevenlabs") continue;
+        if (cancelled) return;
+        readyRef.current = cached.blob;
+        if (!linkFresh()) void prepareLink(cached.blob);
+        return;
+      }
     };
     void load();
     const onCached = (e: Event) => {
-      if ((e as CustomEvent<string>).detail === myKey) void load();
+      if (myKeys.includes((e as CustomEvent<string>).detail)) void load();
     };
     window.addEventListener("war-room:voice-cached", onCached);
     // Signed links last 5 minutes; refresh before they expire.

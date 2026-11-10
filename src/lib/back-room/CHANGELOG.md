@@ -20,6 +20,8 @@ Format:
 
 ## History
 
+- **2026-11-10** — `speech-options.ts`, `src/routes/api/tts.ts`, `war-room.tsx` — Upgraded best-quality speech from Multilingual v2 to Eleven v4 and the default lower-cost tier from Flash v2.5 to Eleven v4 Turbo, listed by ElevenLabs at half the API price per character. Preserved all persona prompts, voice IDs, Stability/Similarity profiles and saved clips; removed only v4-incompatible v2 controls from provider requests and added legacy cache lookups. — Jed asked for the newer, more realistic half-price models. — Jed + Lovable agent.
+
 - **2026-10-31** — `src/routes/api/chat.ts` — Replaced the named-product/topic enumeration in TOPIC DISCIPLINE with a generic no-standing-agenda/no-topic-drift rule at Jed's review direction. No active product names or parent/child framing remain in composed system prompts. Frozen snapshots, expected hashes, models, voices and safeguards unchanged. Restored generated types directly from the unchanged original backup; final footprint audit retains only content-free app operational diagnostics and necessary provider calls. External operational retention remains outside app control. — Jed + Lovable agent.
 
 - **2026-10-31** — Additional privacy review: removed raw app-side failure logging and process-global captured error memory; redacted operational page-error reports; suppressed SDK raw-error logging; added no-store protection to API error paths. Provider calls, safeguards, frozen personas, local chat/draft/audio storage and all previous edit entries remain intact. Lovable/AI/TTS operational retention is outside app control and cannot be disabled or guaranteed absent. — Jed + Lovable agent.
