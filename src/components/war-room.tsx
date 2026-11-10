@@ -881,7 +881,7 @@ export function WarRoom() {
               </summary>
               <div className="absolute left-0 z-30 mt-1 flex w-56 flex-col gap-2 rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg">
                 <label className="flex flex-col gap-1">
-                  <span>Kaleb voice</span>
+                  <span>Caleb / Riley voice</span>
                   <select
                     aria-label="Caleb voice"
                     value={speechPreferences.calebVoice}
@@ -915,7 +915,7 @@ export function WarRoom() {
                     <option value="turbo">v4 Turbo (half price)</option>
                   </select>
                 </label>
-                <span>Irony voice · Jessica</span>
+                <span>Sophie stays Jessica · bright American</span>
               </div>
             </details>
             <Button variant="ghost"

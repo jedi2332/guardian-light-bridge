@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { IRONY_VOICE_LOCK, KALEB_VOICE_LOCK } from "./persona-voice.lock";
 import {
+  CALEB_VOICE_KEY,
+  CALEB_VOICE_OPTIONS,
   HIGH_QUALITY_MODEL,
   LOWER_COST_MODEL,
   RILEY_VOICE,
+  VOICE_PROFILE_REVISION,
   legacyVoiceCachePrefixes,
   loadSpeechPreferences,
   speechProfile,
@@ -26,6 +29,7 @@ describe("selectable speech profiles", () => {
       });
     }
   });
+
   it("selects realistic half-price v4 Turbo without legacy v2 controls", () => {
     for (const persona of ["kaleb", "irony"] as const) {
       const profile = speechProfile(persona, { mode: "turbo", calebVoice: "chris" });
@@ -36,36 +40,65 @@ describe("selectable speech profiles", () => {
       expect(profile.voice_settings).not.toHaveProperty("use_speaker_boost");
     }
   });
-  it("lets Caleb use Riley without changing Irony's selected voice", () => {
-    expect(speechProfile("kaleb", { mode: "turbo", calebVoice: "riley" }).voiceId).toBe(
-      RILEY_VOICE.voiceId,
-    );
+
+  it("keeps only Chris and three American conversational choices", () => {
+    expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual(["chris", "riley", "sarah", "river"]);
+    expect(CALEB_VOICE_OPTIONS.riley.label).toBe("Riley · Sophie's sister");
+    expect("lily" in CALEB_VOICE_OPTIONS).toBe(false);
+    expect("matilda" in CALEB_VOICE_OPTIONS).toBe(false);
+    expect("alice" in CALEB_VOICE_OPTIONS).toBe(false);
+  });
+
+  it("uses the brighter Riley tuning without changing Irony's Jessica voice", () => {
+    const riley = speechProfile("kaleb", { mode: "turbo", calebVoice: "riley" });
+    expect(riley.voiceId).toBe(RILEY_VOICE.voiceId);
+    expect(riley.voice_settings).toEqual({ stability: 0.35, similarity_boost: 0.85 });
     expect(speechProfile("irony", { mode: "turbo", calebVoice: "riley" }).voiceId).toBe(
       IRONY_VOICE_LOCK.voiceId,
     );
+    expect(speechProfile("kaleb", { mode: "turbo", calebVoice: "chris" }).voice_settings).toEqual({
+      stability: KALEB_VOICE_LOCK.voice_settings.stability,
+      similarity_boost: KALEB_VOICE_LOCK.voice_settings.similarity_boost,
+    });
   });
-  it("versions v4 cache keys while retaining every previous lookup key", () => {
-    const kalebOriginal = { mode: "original", calebVoice: "chris" } as const;
-    const ironyOriginal = { mode: "original", calebVoice: "riley" } as const;
-    expect(voiceCachePrefix("kaleb", kalebOriginal)).toBe(
-      `tts-clip:kaleb:${HIGH_QUALITY_MODEL}:${KALEB_VOICE_LOCK.voiceId}`,
+
+  it("moves a retired saved voice to Riley instead of silently switching to Chris", () => {
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => (key === CALEB_VOICE_KEY ? "lily" : "turbo"),
+      },
+    });
+    try {
+      expect(loadSpeechPreferences()).toEqual({ mode: "turbo", calebVoice: "riley" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("versions cache identity by model, voice, revision, tone and effective settings", () => {
+    const prefix = voiceCachePrefix("kaleb", { mode: "turbo", calebVoice: "riley" });
+    expect(prefix).toContain("eleven_v4_turbo");
+    expect(prefix).toContain(RILEY_VOICE.voiceId);
+    expect(prefix).toContain(VOICE_PROFILE_REVISION);
+    expect(prefix).toContain("american-sister-conversational");
+    expect(prefix).toContain("stability-0.35:similarity-0.85");
+    expect(prefix).not.toBe(voiceCachePrefix("kaleb", { mode: "turbo", calebVoice: "sarah" }));
+    expect(prefix).not.toBe(voiceCachePrefix("kaleb", { mode: "original", calebVoice: "riley" }));
+  });
+
+  it("does not let retuned selectable voices replay any stale profile clips", () => {
+    expect(legacyVoiceCachePrefixes("kaleb", { mode: "turbo", calebVoice: "riley" })).toEqual([]);
+    expect(legacyVoiceCachePrefixes("kaleb", { mode: "original", calebVoice: "sarah" })).toEqual([]);
+    expect(legacyVoiceCachePrefixes("kaleb", { mode: "turbo", calebVoice: "chris" })).toContain(
+      `tts-clip:kaleb:eleven_v4_turbo:${KALEB_VOICE_LOCK.voiceId}`,
     );
-    expect(legacyVoiceCachePrefixes("kaleb", kalebOriginal)).toEqual(["tts-clip:kaleb"]);
-    expect(legacyVoiceCachePrefixes("irony", ironyOriginal)).toEqual([
+    expect(legacyVoiceCachePrefixes("irony", { mode: "original", calebVoice: "riley" })).toEqual([
+      `tts-clip:irony:${HIGH_QUALITY_MODEL}:${IRONY_VOICE_LOCK.voiceId}`,
       `tts-clip:irony:eleven_multilingual_v2:${IRONY_VOICE_LOCK.voiceId}`,
       "tts-clip:irony",
     ]);
-    expect(legacyVoiceCachePrefixes("kaleb", { mode: "turbo", calebVoice: "chris" })).toEqual([
-      `tts-clip:kaleb:eleven_flash_v2_5:${KALEB_VOICE_LOCK.voiceId}`,
-      `tts-clip:kaleb:eleven_turbo_v2_5:${KALEB_VOICE_LOCK.voiceId}`,
-    ]);
-    const keys = ["original", "turbo"].flatMap((mode) =>
-      ["chris", "riley"].map((calebVoice) =>
-        voiceCachePrefix("kaleb", { mode, calebVoice } as Parameters<typeof voiceCachePrefix>[1]),
-      ),
-    );
-    expect(new Set(keys).size).toBe(4);
   });
+
   it("defaults to realistic half-price synthesis even when browser storage is blocked", () => {
     vi.stubGlobal("window", {
       get localStorage() {
