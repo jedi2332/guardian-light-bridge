@@ -3,7 +3,7 @@ import { personaVoiceLock } from "./persona-voice.lock";
 export type SpeechMode = "original" | "turbo";
 export const CALEB_VOICE_OPTIONS = {
   chris: { label: "Chris · original Kaleb", voiceId: "iP95p4xoKVk53GoZ742B" },
-  riley: { label: "Riot · husky sister", voiceId: "EXAVITQu4vr4xnSDxMaL" },
+  riley: { label: "Emma · sweet American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
   sarah: { label: "Sarah · warm American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
   river: { label: "River · easygoing American", voiceId: "SAz9YHcvj6GT2YYXdXww" },
 } as const;
