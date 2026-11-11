@@ -286,7 +286,7 @@ describe("explicit voice and model selection", () => {
     expect(body.voice_settings).not.toHaveProperty("use_speaker_boost");
     expect(response.headers.get("X-Voice-Model")).toBe("eleven_v4_turbo");
   });
-  it("routes Caleb to the selected Riley voice rather than substituting Chris", async () => {
+  it("routes the historical Riley selection to Riot's Sarah profile rather than substituting Chris", async () => {
     vi.stubEnv("ELEVENLABS_API_KEY", "mock-test-key");
     const mock = vi.fn().mockResolvedValue(new Response("ID3mock", { status: 200 }));
     vi.stubGlobal("fetch", mock);
@@ -294,8 +294,9 @@ describe("explicit voice and model selection", () => {
       post("/api/tts", { persona: "kaleb", text: "Hello", mode: "turbo", calebVoice: "riley" }),
     );
     expect(response.status).toBe(200);
-    expect(mock.mock.calls[0][0]).toContain("/FGY2WhTYpPnrIDTdsKH5/stream");
-    expect(response.headers.get("X-Voice-Id")).toBe("FGY2WhTYpPnrIDTdsKH5");
+    expect(mock.mock.calls[0][0]).toContain("/EXAVITQu4vr4xnSDxMaL/stream");
+    expect(response.headers.get("X-Voice-Id")).toBe("EXAVITQu4vr4xnSDxMaL");
+    expect(JSON.parse(mock.mock.calls[0][1].body).voice_settings).toEqual({ stability: 0.4, similarity_boost: 0.8 });
   });
   it.each([{ mode: "unknown-model" }, { calebVoice: "unapproved-voice" }])(
     "rejects unsupported options before any provider call",

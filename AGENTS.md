@@ -9,6 +9,8 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
+- Keep voice-option replacements under their historical preference key with option-specific settings and cache revision; this preserves saved selections without replaying stale audio or retuning sibling voices.
+
 - Keep this project an unpublished Lovable-workspace sandbox; every chat, speech and prompt-inspection endpoint needs verified per-user authorization before any deployment, because the preview boundary is not endpoint owner authentication.
 - Keep frozen persona snapshots and expected hashes untouched; shared task context must not replace the established persona behavior, because hashes alone cannot detect wrapper-induced drift.
 - Deliver exact send inspection as transient response data held only in requesting-browser React state, because process-global payloads leak one conversation to other requests.

@@ -43,16 +43,17 @@ describe("selectable speech profiles", () => {
 
   it("keeps only Chris and three American conversational choices", () => {
     expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual(["chris", "riley", "sarah", "river"]);
-    expect(CALEB_VOICE_OPTIONS.riley.label).toBe("Riley · Sophie's sister");
     expect("lily" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("matilda" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("alice" in CALEB_VOICE_OPTIONS).toBe(false);
   });
 
-  it("uses the brighter Riley tuning without changing Irony's Jessica voice", () => {
+  it("replaces Riley with Riot's Sarah voice and independent tuning without changing locked voices", () => {
     const riley = speechProfile("kaleb", { mode: "turbo", calebVoice: "riley" });
     expect(riley.voiceId).toBe(RILEY_VOICE.voiceId);
-    expect(riley.voice_settings).toEqual({ stability: 0.35, similarity_boost: 0.85 });
+    expect(riley.voiceId).toBe("EXAVITQu4vr4xnSDxMaL");
+    expect(riley.voice_settings).toEqual({ stability: 0.4, similarity_boost: 0.8 });
+    expect(speechProfile("kaleb", { mode: "turbo", calebVoice: "sarah" }).voice_settings).toEqual({ stability: 0.35, similarity_boost: 0.85 });
     expect(speechProfile("irony", { mode: "turbo", calebVoice: "riley" }).voiceId).toBe(
       IRONY_VOICE_LOCK.voiceId,
     );
@@ -79,9 +80,10 @@ describe("selectable speech profiles", () => {
     const prefix = voiceCachePrefix("kaleb", { mode: "turbo", calebVoice: "riley" });
     expect(prefix).toContain("eleven_v4_turbo");
     expect(prefix).toContain(RILEY_VOICE.voiceId);
-    expect(prefix).toContain(VOICE_PROFILE_REVISION);
-    expect(prefix).toContain("american-sister-conversational");
-    expect(prefix).toContain("stability-0.35:similarity-0.85");
+    expect(prefix).toContain("riot-husky-conversational-2026-11-11-v1");
+    expect(prefix).toContain("riot-husky-punchy");
+    expect(prefix).toContain("stability-0.4:similarity-0.8");
+    expect(voiceCachePrefix("irony", { mode: "turbo", calebVoice: "riley" })).toContain(VOICE_PROFILE_REVISION);
     expect(prefix).not.toBe(voiceCachePrefix("kaleb", { mode: "turbo", calebVoice: "sarah" }));
     expect(prefix).not.toBe(voiceCachePrefix("kaleb", { mode: "original", calebVoice: "riley" }));
   });
