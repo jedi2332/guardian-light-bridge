@@ -1106,6 +1106,7 @@ export function WarRoom() {
                               <DownloadRoomRecordingButton
                                 key={`room-recording:${speechKey}`}
                                 message={m}
+                                allowSingle={msgPersona === "room"}
                               />
                             </>
                           );
@@ -1878,8 +1879,8 @@ function PlayVoiceButton({
       className={cn(
         "inline-flex items-center gap-1 rounded border px-2 py-1 text-[10px] font-medium shadow-sm transition-colors",
         persona === "kaleb"
-          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
-          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
+          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-voice-surface hover:text-persona-kaleb"
+          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-voice-surface hover:text-persona-irony",
       )}
       aria-label={label}
       title={provider === "elevenlabs" ? "Locked ElevenLabs voice" : label}
@@ -2039,8 +2040,8 @@ function DownloadVoiceButton({
       className={cn(
         "inline-flex min-h-12 items-center gap-1 rounded border px-3 py-2 text-xs font-bold shadow-sm transition-colors",
         persona === "kaleb"
-          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-persona-kaleb hover:text-foreground"
-          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-persona-irony hover:text-foreground",
+          ? "border-persona-kaleb/40 bg-voice-surface text-persona-kaleb hover:bg-voice-surface hover:text-persona-kaleb"
+          : "border-persona-irony/40 bg-voice-surface text-persona-irony hover:bg-voice-surface hover:text-persona-irony",
       )}
       aria-label={`Download ${persona} MP3`}
     >
@@ -2300,7 +2301,7 @@ function PlayRoomButton({
     <Button variant="ghost"
       type="button"
       onClick={() => void playAll()}
-      className="inline-flex items-center gap-1 rounded border border-foreground/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-foreground transition-opacity hover:opacity-100"
+      className="inline-flex items-center gap-1 rounded border border-foreground/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-foreground opacity-100 transition-none hover:text-foreground"
       aria-label={label}
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}
     >
@@ -2310,7 +2311,7 @@ function PlayRoomButton({
   );
 }
 
-function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
+function DownloadRoomRecordingButton({ message, allowSingle = false }: { message: UIMessage; allowSingle?: boolean }) {
   const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
   const recordingRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
@@ -2320,7 +2321,8 @@ function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
     .trim();
   const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
 
-  if (blocks.length < 2) return null;
+  // One-voice reply in the Room still gets its MP3 button.
+  if (blocks.length < 2) return !allowSingle ? null : <DownloadVoiceButton message={message} persona={blocks[0]?.persona ?? "irony"} />;
 
   const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
   const prepareLink = async (recording: Blob) => {
@@ -2389,7 +2391,7 @@ function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
       variant="ghost"
       type="button"
       onClick={onTap}
-      className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-primary/10"
+      className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-voice-surface hover:text-foreground"
       aria-label="Download room MP3"
       title="Creates one real MP3 with Kaleb and Irony's parts in order; stays available while the room plays."
     >
