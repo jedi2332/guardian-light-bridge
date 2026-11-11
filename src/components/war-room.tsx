@@ -2077,7 +2077,7 @@ function parseRoomBlocks(
 
 function roomRecordingFilename() {
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  return `war-room-${stamp}.wav`;
+  return `war-room-${stamp}.mp3`;
 }
 
 async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
@@ -2093,26 +2093,7 @@ async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
     const frameCounts = decoded.map((buffer) => Math.ceil(buffer.duration * sampleRate));
     const totalFrames =
       frameCounts.reduce((sum, count) => sum + count, 0) + gapFrames * Math.max(0, decoded.length - 1);
-    const dataBytes = totalFrames * channelCount * 2;
-    const output = new ArrayBuffer(44 + dataBytes);
-    const view = new DataView(output);
-    const writeText = (offset: number, value: string) => {
-      for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
-    };
-
-    writeText(0, "RIFF");
-    view.setUint32(4, 36 + dataBytes, true);
-    writeText(8, "WAVE");
-    writeText(12, "fmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, channelCount, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * channelCount * 2, true);
-    view.setUint16(32, channelCount * 2, true);
-    view.setUint16(34, 16, true);
-    writeText(36, "data");
-    view.setUint32(40, dataBytes, true);
+    const channels = Array.from({ length: channelCount }, () => new Int16Array(totalFrames));
 
     let cursor = 0;
     decoded.forEach((buffer, blockIndex) => {
@@ -2126,15 +2107,29 @@ async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
           const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
           const sample = source[sourceStart] * (1 - mix) + source[sourceEnd] * mix;
           const clamped = Math.max(-1, Math.min(1, sample));
-          const pcm = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-          const index = cursor + frame;
-          view.setInt16(44 + (index * channelCount + channel) * 2, pcm, true);
+          channels[channel][cursor + frame] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
         }
       }
       cursor += outputFrames + (blockIndex < decoded.length - 1 ? gapFrames : 0);
     });
 
-    return new Blob([output], { type: "audio/wav" });
+    // Encode a real MP3 only after the user asks for the room recording. The
+    // dynamic import keeps this encoder out of normal chat/playback startup.
+    const { Mp3Encoder } = await import("@breezystack/lamejs");
+    const encoder = new Mp3Encoder(channelCount, sampleRate, 192);
+    const encoded: Uint8Array[] = [];
+    for (let offset = 0; offset < totalFrames; offset += 1152) {
+      const left = channels[0].subarray(offset, offset + 1152);
+      const right = channelCount === 2 ? channels[1].subarray(offset, offset + 1152) : undefined;
+      const chunk = encoder.encodeBuffer(left, right);
+      if (chunk.length) encoded.push(chunk);
+    }
+    const finalChunk = encoder.flush();
+    if (finalChunk.length) encoded.push(finalChunk);
+    const parts = encoded.map((chunk) =>
+      chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer,
+    );
+    return new Blob(parts, { type: "audio/mpeg" });
   } finally {
     await context.close().catch(() => undefined);
   }
@@ -2316,8 +2311,9 @@ function PlayRoomButton({
 }
 
 function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
-  const [state, setState] = useState<"idle" | "making" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
   const recordingRef = useRef<Blob | null>(null);
+  const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const fullText = message.parts
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("")
@@ -2326,11 +2322,43 @@ function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
 
   if (blocks.length < 2) return null;
 
+  const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
+  const prepareLink = async (recording: Blob) => {
+    setState("preparing");
+    try {
+      const name = roomRecordingFilename();
+      const res = await fetch(`/api/clip-link?name=${encodeURIComponent(name)}`, {
+        method: "POST",
+        headers: { "Content-Type": "audio/mpeg" },
+        body: recording,
+      });
+      if (!res.ok) throw new Error("link");
+      const data = (await res.json()) as { url: string; filename: string };
+      linkRef.current = { url: data.url, filename: data.filename, at: Date.now() };
+    } catch {
+      linkRef.current = null;
+    } finally {
+      setState("ready");
+    }
+  };
+
+  // This sibling of PlayRoomButton never unmounts or disables during playback.
+  // Once prepared, the actual tap synchronously hands the phone its MP3 link.
+  const saveNow = () => {
+    const recording = recordingRef.current!;
+    if (linkFresh()) {
+      downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
+    } else {
+      downloadBlob(recording, roomRecordingFilename());
+      void prepareLink(recording);
+    }
+    setState("done");
+  };
+
   const onTap = () => {
-    if (state === "making") return;
+    if (state === "making" || state === "preparing") return;
     if (recordingRef.current) {
-      downloadBlob(recordingRef.current, roomRecordingFilename());
-      setState("done");
+      saveNow();
       return;
     }
     setState("making");
@@ -2341,19 +2369,20 @@ function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
       }),
     )
       .then(encodeRoomRecording)
-      .then((recording) => {
+      .then(async (recording) => {
         recordingRef.current = recording;
-        setState("ready");
+        await prepareLink(recording);
       })
       .catch(() => setState("error"));
   };
 
   const label =
     state === "making" ? "Preparing both voices…" :
-    state === "ready" ? "Download Room recording" :
+    state === "preparing" ? "Getting MP3 ready…" :
+    state === "ready" ? "Save MP3" :
     state === "done" ? "Download requested — save again" :
-    state === "error" ? "Recording unavailable — retry" :
-    "Save both voices";
+    state === "error" ? "MP3 unavailable — retry" :
+    "Download MP3";
 
   return (
     <Button
@@ -2361,8 +2390,8 @@ function DownloadRoomRecordingButton({ message }: { message: UIMessage }) {
       type="button"
       onClick={onTap}
       className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-primary/10"
-      aria-label={label}
-      title="Creates one WAV with each labeled Kaleb and Irony part in order."
+      aria-label="Download room MP3"
+      title="Creates one real MP3 with Kaleb and Irony's parts in order; stays available while the room plays."
     >
       <Download className="h-3 w-3" />
       {label}

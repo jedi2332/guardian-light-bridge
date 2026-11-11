@@ -170,6 +170,34 @@ describe("room preservation", () => {
     );
     expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore);
   });
+  it("keeps the combined MP3 control visible while both room voices are playing", async () => {
+    localStorage.setItem(
+      "war-room:messages:v1",
+      JSON.stringify([
+        {
+          id: "room-playback",
+          role: "assistant",
+          parts: [{ type: "text", text: "Kaleb: First part.\nIrony: Second part." }],
+        },
+      ]),
+    );
+    localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "room-playback": "room" }));
+    vi.stubGlobal(
+      "Audio",
+      class {
+        src = "";
+        playbackRate = 1;
+        play = vi.fn(() => new Promise<void>(() => undefined));
+        pause = vi.fn();
+      },
+    );
+    mp3AndLink();
+    render(<WarRoom />);
+    expect(screen.getByRole("button", { name: "Download room MP3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "▶ Play the Room" }));
+    await screen.findByRole("button", { name: "Stop (kaleb)" });
+    expect(screen.getByRole("button", { name: "Download room MP3" })).toBeTruthy();
+  });
   it("falls back to the in-page save when the save link is unavailable", async () => {
     vi.mocked(fetch).mockImplementation(async (input) =>
       String(input).startsWith("/api/clip-link")
