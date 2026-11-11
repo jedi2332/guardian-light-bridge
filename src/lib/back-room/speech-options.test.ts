@@ -41,11 +41,35 @@ describe("selectable speech profiles", () => {
     }
   });
 
-  it("keeps only Chris and three American conversational choices", () => {
-    expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual(["chris", "riley", "sarah", "river"]);
+  it("keeps Chris and the approved American conversational choices", () => {
+    expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual(["chris", "riley", "skyler", "sarah", "river"]);
     expect("lily" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("matilda" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("alice" in CALEB_VOICE_OPTIONS).toBe(false);
+  });
+
+  it("gives Skyler Sophie's adult voice family with independent delivery, not a child voice", () => {
+    const preferences = { mode: "turbo", calebVoice: "skyler" } as const;
+    const skyler = speechProfile("kaleb", preferences);
+    expect(skyler.voiceId).toBe("cgSgspJ2msm6clMCkdW9");
+    expect(skyler.voice_settings).toEqual({ stability: 0.35, similarity_boost: 0.8 });
+    const sophie = speechProfile("irony", preferences);
+    expect(sophie).toEqual(speechProfile("irony", { mode: "turbo", calebVoice: "chris" }));
+    expect(skyler.voice_settings).not.toEqual(sophie.voice_settings);
+    expect(voiceCachePrefix("kaleb", preferences)).toContain("skyler-adult-sister-2026-11-11-v1");
+    expect(voiceCachePrefix("kaleb", preferences)).not.toBe(voiceCachePrefix("irony", preferences));
+    expect(legacyVoiceCachePrefixes("kaleb", preferences)).toEqual([]);
+  });
+
+  it("restores Skyler from the existing saved voice preference", () => {
+    vi.stubGlobal("window", {
+      localStorage: { getItem: (key: string) => key === CALEB_VOICE_KEY ? "skyler" : "turbo" },
+    });
+    try {
+      expect(loadSpeechPreferences()).toEqual({ mode: "turbo", calebVoice: "skyler" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("replaces Riley with Riot's Sarah voice and independent tuning without changing locked voices", () => {

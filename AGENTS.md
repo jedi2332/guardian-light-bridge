@@ -10,6 +10,7 @@
 <!-- LOVABLE:END -->
 
 - Keep voice-option replacements under their historical preference key with option-specific settings and cache revision; this preserves saved selections without replaying stale audio or retuning sibling voices.
+- Add sister-style speech options as independent profiles in the existing voice selector, not chat personas; shared provider IDs still need separate settings and cache identities to preserve locked voices.
 
 - Keep this project an unpublished Lovable-workspace sandbox; every chat, speech and prompt-inspection endpoint needs verified per-user authorization before any deployment, because the preview boundary is not endpoint owner authentication.
 - Keep frozen persona snapshots and expected hashes untouched; shared task context must not replace the established persona behavior, because hashes alone cannot detect wrapper-induced drift.

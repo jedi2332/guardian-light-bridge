@@ -4,6 +4,7 @@ export type SpeechMode = "original" | "turbo";
 export const CALEB_VOICE_OPTIONS = {
   chris: { label: "Chris · original Kaleb", voiceId: "iP95p4xoKVk53GoZ742B" },
   riley: { label: "Emma · sweet American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
+  skyler: { label: "Skyler · American sister", voiceId: "cgSgspJ2msm6clMCkdW9" },
   sarah: { label: "Sarah · warm American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
   river: { label: "River · easygoing American", voiceId: "SAz9YHcvj6GT2YYXdXww" },
 } as const;
@@ -31,6 +32,9 @@ export const RILEY_VOICE = {
 } as const;
 const RIOT_PROFILE_REVISION = "riot-husky-conversational-2026-11-11-v1";
 const AMERICAN_ALTERNATE_SETTINGS = { stability: 0.35, similarity_boost: 0.85 } as const;
+// Jessica's adult voice family, with independent delivery rather than changing Sophie.
+const SKYLER_SETTINGS = { stability: 0.35, similarity_boost: 0.8 } as const;
+const SKYLER_PROFILE_REVISION = "skyler-adult-sister-2026-11-11-v1";
 
 const RETIRED_CALEB_VOICES = new Set(["lily", "matilda", "alice", "brian", "liam"]);
 
@@ -65,7 +69,11 @@ export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPre
       ? original
       : {
           voiceId: CALEB_VOICE_OPTIONS[choice].voiceId,
-          voice_settings: choice === "riley" ? RILEY_VOICE.voice_settings : AMERICAN_ALTERNATE_SETTINGS,
+          voice_settings: choice === "riley"
+            ? RILEY_VOICE.voice_settings
+            : choice === "skyler"
+              ? SKYLER_SETTINGS
+              : AMERICAN_ALTERNATE_SETTINGS,
         };
   return {
     voiceId: voice.voiceId,
@@ -91,9 +99,13 @@ export function voiceCachePrefix(
         ? "kaleb-warm-grounded"
         : preferences.calebVoice === "riley"
           ? "riot-husky-punchy"
+          : preferences.calebVoice === "skyler"
+            ? "skyler-adult-bright-sister"
           : "american-sister-conversational";
   const revision = persona === "kaleb" && preferences.calebVoice === "riley"
     ? RIOT_PROFILE_REVISION
+    : persona === "kaleb" && preferences.calebVoice === "skyler"
+      ? SKYLER_PROFILE_REVISION
     : VOICE_PROFILE_REVISION;
   const settings = `stability-${profile.voice_settings.stability}:similarity-${profile.voice_settings.similarity_boost}`;
   return `tts-clip:${persona}:${profile.model_id}:${profile.voiceId}:${revision}:${tone}:${settings}`;
