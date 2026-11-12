@@ -41,8 +41,11 @@ const voicePlays: { audio: HTMLMediaElement; playbackRate: number }[] = [];
 
 beforeEach(() => {
   voicePlays.length = 0;
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
-    if (this.src.startsWith("blob:")) voicePlays.push({ audio: this, playbackRate: this.playbackRate });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (this.src.startsWith("blob:"))
+      voicePlays.push({ audio: this, playbackRate: this.playbackRate });
     return Promise.resolve();
   });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
