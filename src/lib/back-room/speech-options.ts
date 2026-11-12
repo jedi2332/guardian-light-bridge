@@ -1,12 +1,17 @@
 import { personaVoiceLock } from "./persona-voice.lock";
 
-export type SpeechMode = "original" | "turbo";
+export type SpeechMode = "original" | "turbo" | "forge";
+export function isSpeechMode(value: unknown): value is SpeechMode {
+  return value === "original" || value === "turbo" || value === "forge";
+}
+
 export const CALEB_VOICE_OPTIONS = {
   chris: { label: "Chris · original Kaleb", voiceId: "iP95p4xoKVk53GoZ742B" },
   riley: { label: "Emma · sweet American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
   skyler: { label: "Skyler · American sister", voiceId: "cgSgspJ2msm6clMCkdW9" },
   sarah: { label: "Sarah · warm American", voiceId: "EXAVITQu4vr4xnSDxMaL" },
   river: { label: "River · easygoing American", voiceId: "SAz9YHcvj6GT2YYXdXww" },
+  "forge-riley": { label: "Riley · Fantasy Forge Turbo", voiceId: "hA4zGnmTwX2NQiTRMt7o" },
 } as const;
 export type CalebVoice = keyof typeof CALEB_VOICE_OPTIONS;
 export function isCalebVoice(value: unknown): value is CalebVoice {
@@ -35,6 +40,11 @@ const AMERICAN_ALTERNATE_SETTINGS = { stability: 0.35, similarity_boost: 0.85 } 
 // Jessica's adult voice family, with independent delivery rather than changing Sophie.
 const SKYLER_SETTINGS = { stability: 0.35, similarity_boost: 0.8 } as const;
 const SKYLER_PROFILE_REVISION = "skyler-adult-sister-2026-11-11-v1";
+const FORGE_RILEY_SETTINGS = { stability: 0.46, similarity_boost: 0.85 } as const;
+const FORGE_RILEY_REVISION = "fantasy-forge-riley-v1";
+const FORGE_BRAND_REVISION = "fantasy-forge-delivery-v1";
+const FORGE_SOMBER_WORDS =
+  /\b(sorry|grief|loss|lost|hurt|pain|scared|afraid|alone|cry|tears|depress|suicid|trauma|broken|miss(ed|ing)?\s+(him|her|them|you))\b/i;
 
 const RETIRED_CALEB_VOICES = new Set(["lily", "matilda", "alice", "brian", "liam"]);
 
@@ -48,12 +58,9 @@ function savedCalebVoice(): CalebVoice {
 
 export function loadSpeechPreferences(): SpeechPreferences {
   try {
+    const mode = typeof window === "undefined" ? null : window.localStorage.getItem(SPEECH_MODEL_KEY);
     return {
-      mode:
-        typeof window !== "undefined" &&
-        window.localStorage.getItem(SPEECH_MODEL_KEY) === "original"
-          ? "original"
-          : "turbo",
+      mode: isSpeechMode(mode) ? mode : "turbo",
       calebVoice: savedCalebVoice(),
     };
   } catch {
@@ -61,9 +68,29 @@ export function loadSpeechPreferences(): SpeechPreferences {
   }
 }
 
+type VoicePersona = "kaleb" | "irony";
+
+function usesForgeBrandDelivery(persona: VoicePersona, preferences: SpeechPreferences): boolean {
+  return preferences.mode === "forge" && (persona === "irony" || preferences.calebVoice === "chris");
+}
+
 export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPreferences) {
   const original = personaVoiceLock(persona);
   const choice = preferences.calebVoice;
+  if (persona === "kaleb" && choice === "forge-riley") {
+    return {
+      voiceId: CALEB_VOICE_OPTIONS[choice].voiceId,
+      model_id: LOWER_COST_MODEL,
+      voice_settings: FORGE_RILEY_SETTINGS,
+    };
+  }
+  if (usesForgeBrandDelivery(persona, preferences)) {
+    return {
+      voiceId: original.voiceId,
+      model_id: LOWER_COST_MODEL,
+      voice_settings: { stability: 0.5, similarity_boost: persona === "irony" ? 0.88 : 0.9 },
+    };
+  }
   const voice =
     persona !== "kaleb" || choice === "chris"
       ? original
@@ -77,7 +104,7 @@ export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPre
         };
   return {
     voiceId: voice.voiceId,
-    model_id: preferences.mode === "turbo" ? LOWER_COST_MODEL : HIGH_QUALITY_MODEL,
+    model_id: preferences.mode === "original" ? HIGH_QUALITY_MODEL : LOWER_COST_MODEL,
     // Eleven v4 accepts Stability and Similarity only. Do not carry over the
     // v2 Style, Speed or Speaker Boost controls; playback remains at 1x.
     voice_settings: {
@@ -87,11 +114,37 @@ export function speechProfile(persona: "kaleb" | "irony", preferences: SpeechPre
   };
 }
 
+export function speechRequest(persona: VoicePersona, preferences: SpeechPreferences, text: string) {
+  const { voiceId, ...profile } = speechProfile(persona, preferences);
+  if (!usesForgeBrandDelivery(persona, preferences)) {
+    return { voiceId, body: { text, ...profile } };
+  }
+
+  const gentle = FORGE_SOMBER_WORDS.test(text);
+  const tag = gentle ? "[gently]" : persona === "irony" ? "[bright, conversational]" : "[warm, confident]";
+  return {
+    voiceId,
+    body: {
+      text: `${tag} ${text.replace(/\bkaleb\b/gi, "Caleb")}`,
+      ...profile,
+      language_code: "en",
+      apply_text_normalization: "auto",
+      voice_settings: { ...profile.voice_settings, stability: gentle ? 0.65 : 0.5 },
+    },
+  };
+}
+
 export function voiceCachePrefix(
   persona: "kaleb" | "irony",
   preferences: SpeechPreferences,
 ): string {
   const profile = speechProfile(persona, preferences);
+  if (usesForgeBrandDelivery(persona, preferences)) {
+    return `tts-clip:${persona}:${profile.model_id}:${profile.voiceId}:${FORGE_BRAND_REVISION}`;
+  }
+  if (persona === "kaleb" && preferences.calebVoice === "forge-riley") {
+    return `tts-clip:${persona}:${profile.model_id}:${profile.voiceId}:${FORGE_RILEY_REVISION}`;
+  }
   const tone =
     persona === "irony"
       ? "sophie-bright-playful"
@@ -117,6 +170,7 @@ export function legacyVoiceCachePrefixes(
 ): string[] {
   const profile = speechProfile(persona, preferences);
   const voiceId = profile.voiceId;
+  if (usesForgeBrandDelivery(persona, preferences)) return [];
   // A retuned selectable voice must synthesize afresh instead of playing any
   // earlier model/profile clip. Old browser-vault objects are never deleted.
   if (persona === "kaleb" && preferences.calebVoice !== "chris") return [];

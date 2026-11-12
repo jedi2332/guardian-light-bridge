@@ -29,10 +29,12 @@ import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
 import type { GuardianRun } from "@/lib/guardian-controls";
+import { playRoomAudio, primeRoomAudio } from "@/lib/back-room/room-audio";
 import {
   CALEB_VOICE_KEY,
   CALEB_VOICE_OPTIONS,
   isCalebVoice,
+  isSpeechMode,
   SPEECH_MODEL_KEY,
   legacyVoiceCachePrefixes,
   loadSpeechPreferences,
@@ -162,7 +164,7 @@ type CachedVoiceClip = { blob: Blob; provider: string | null };
 
 const MAX_VOICE_CACHE_ITEMS = 36;
 const voiceClipMemory = new Map<string, CachedVoiceClip>();
-const voiceClipRequests = new Map<string, Promise<CachedVoiceClip>>();
+const voiceClipRequests = new Map<string, { promise: Promise<CachedVoiceClip>; signal?: AbortSignal }>();
 
 function cleanVoiceText(text: string): string {
   return text
@@ -274,17 +276,19 @@ async function getVoiceClip(
   persona: "kaleb" | "irony",
   text: string,
   signal?: AbortSignal,
+  preferences: SpeechPreferences = loadSpeechPreferences(),
 ): Promise<CachedVoiceClip> {
+  signal?.throwIfAborted();
   const clean = cleanVoiceText(text);
   if (!clean) throw new Error("No speakable text");
-  const preferences = loadSpeechPreferences();
   const [key, ...legacyKeys] = await voiceCacheKeys(persona, clean, preferences);
   for (const candidateKey of [key, ...legacyKeys]) {
     const cached = await readCachedVoiceClip(candidateKey);
+    signal?.throwIfAborted();
     if (cached?.provider === "elevenlabs") return cached;
   }
   const existing = voiceClipRequests.get(key);
-  if (existing) return existing;
+  if (existing && !existing.signal?.aborted) return existing.promise;
 
   const request = fetch("/api/tts", {
     method: "POST",
@@ -304,10 +308,10 @@ async function getVoiceClip(
       return clip;
     })
     .finally(() => {
-      voiceClipRequests.delete(key);
+      if (voiceClipRequests.get(key)?.promise === request) voiceClipRequests.delete(key);
     });
 
-  voiceClipRequests.set(key, request);
+  voiceClipRequests.set(key, { promise: request, signal });
   return request;
 }
 
@@ -546,6 +550,17 @@ export function WarRoom() {
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
       if (!voicesOn) stopAllVoicePlayback();
     }
+  }, [voicesOn]);
+  useEffect(() => {
+    if (!voicesOn) return;
+    window.addEventListener("pointerdown", primeRoomAudio, { passive: true });
+    window.addEventListener("touchend", primeRoomAudio, { passive: true });
+    window.addEventListener("keydown", primeRoomAudio);
+    return () => {
+      window.removeEventListener("pointerdown", primeRoomAudio);
+      window.removeEventListener("touchend", primeRoomAudio);
+      window.removeEventListener("keydown", primeRoomAudio);
+    };
   }, [voicesOn]);
   const personaRef = useRef(persona);
   const autoVoicePrimedRef = useRef(false);
@@ -853,7 +868,10 @@ export function WarRoom() {
             {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
             {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
             <Button variant="ghost"
-              onClick={() => setVoicesOn((v) => !v)}
+              onClick={() => {
+                if (!voicesOn) primeRoomAudio();
+                setVoicesOn((v) => !v);
+              }}
               className={cn(
                 "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
                 voicesOn
@@ -906,13 +924,14 @@ export function WarRoom() {
                     onChange={(event) =>
                       changeSpeechPreferences({
                         ...speechPreferences,
-                        mode: event.target.value === "original" ? "original" : "turbo",
+                        mode: isSpeechMode(event.target.value) ? event.target.value : "turbo",
                       })
                     }
                     className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
                   >
                     <option value="original">Eleven v4 (best)</option>
                     <option value="turbo">v4 Turbo (half price)</option>
+                    <option value="forge">Fantasy Forge (v4 Turbo)</option>
                   </select>
                 </label>
                 <span>Sophie stays Jessica · bright American</span>
@@ -1768,8 +1787,6 @@ function PlayVoiceButton({
 }) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const [provider, setProvider] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastAutoPlayKeyRef = useRef<string | null>(null);
   const text = message.parts
@@ -1780,69 +1797,35 @@ function PlayVoiceButton({
   const stop = () => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
-    const el = audioRef.current;
-    if (el) {
-      el.pause();
-      el.src = "";
-    }
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
-    audioRef.current = null;
     setState("idle");
   };
 
-  const play = async (forceStart = false) => {
+  const play = async (fromTap = false) => {
     onAutoPlayConsumed?.();
     if (!text) return;
-    if (state === "playing" || state === "loading") {
+    if (abortControllerRef.current) {
       stop();
       return;
     }
     stopAllVoicePlayback();
+    if (fromTap) primeRoomAudio();
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setState("loading");
     setProvider(null);
     try {
       const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
-      if (controller.signal.aborted) return;
-      abortControllerRef.current = null;
-      const url = URL.createObjectURL(blob);
-      objectUrlRef.current = url;
-      const audio = new Audio(url);
-      audio.playbackRate = 1;
-      audioRef.current = audio;
+      controller.signal.throwIfAborted();
       setProvider(voiceProvider);
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        objectUrlRef.current = null;
-        audioRef.current = null;
-        setState("idle");
-      };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        objectUrlRef.current = null;
-        audioRef.current = null;
-        setState("error");
-      };
       setState("playing");
-      await audio.play();
+      await playRoomAudio(blob, controller.signal);
+      if (!controller.signal.aborted) setState("idle");
     } catch (err) {
-      abortControllerRef.current = null;
-      if (isAbortError(err)) {
-        setState("idle");
-        return;
-      }
-      if (isAutoplayBlockedError(err)) {
-        // Browser blocked autoplay — the ElevenLabs clip is cached and ready.
-        // Do NOT fall back to browser TTS; wait for the user to click.
-        setState("idle");
-        return;
-      }
-      setState("error");
+      if (controller.signal.aborted) return;
+      setState(isAbortError(err) || isAutoplayBlockedError(err) ? "idle" : "error");
+    } finally {
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
   };
 
@@ -1851,7 +1834,7 @@ function PlayVoiceButton({
     const autoKey = `${message.id}:${cleanVoiceText(text)}`;
     if (lastAutoPlayKeyRef.current === autoKey) return;
     lastAutoPlayKeyRef.current = autoKey;
-    void play(true);
+    void play();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, message.id, text]);
 
@@ -2147,12 +2130,8 @@ function PlayRoomButton({
 }) {
   const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const [current, setCurrent] = useState<"kaleb" | "irony" | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const objectUrlRef = useRef<string | null>(null);
-  const cancelledRef = useRef(false);
-  const abortControllersRef = useRef<Set<AbortController>>(new Set());
+  const abortControllerRef = useRef<AbortController | null>(null);
   const lastAutoPlayKeyRef = useRef<string | null>(null);
-  const roomAudioElementRef = useRef<HTMLAudioElement | null>(null);
 
   const fullText = message.parts
     .map((p) => (p.type === "text" ? p.text : ""))
@@ -2161,112 +2140,55 @@ function PlayRoomButton({
   const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
 
   const stop = () => {
-    cancelledRef.current = true;
-    abortControllersRef.current.forEach((controller) => controller.abort());
-    abortControllersRef.current.clear();
-    const el = audioRef.current;
-    if (el) {
-      el.pause();
-      el.src = "";
-    }
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     if (typeof window !== "undefined") window.speechSynthesis?.cancel();
-    audioRef.current = null;
     setCurrent(null);
     setState("idle");
   };
 
-  const fetchVoiceClip = async (persona: "kaleb" | "irony", text: string) => {
-    const controller = new AbortController();
-    abortControllersRef.current.add(controller);
-    try {
-      return await getVoiceClip(persona, text, controller.signal);
-    } finally {
-      abortControllersRef.current.delete(controller);
-    }
-  };
-
-  const playBlob = (persona: "kaleb" | "irony", blob: Blob) =>
-    new Promise<void>((resolve, reject) => {
-      try {
-        const url = URL.createObjectURL(blob);
-        objectUrlRef.current = url;
-        // One reused element: mobile only blesses an element played in a tap,
-        // so a fresh new Audio() for Sophie's half gets silently rejected.
-        const audio = roomAudioElementRef.current ?? new Audio();
-        roomAudioElementRef.current = audio;
-        audio.src = url;
-        audio.playbackRate = 1;
-        audioRef.current = audio;
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
-          objectUrlRef.current = null;
-          audioRef.current = null;
-          resolve();
-        };
-        audio.onerror = () => {
-          URL.revokeObjectURL(url);
-          objectUrlRef.current = null;
-          reject(new Error(`Playback failed for ${persona}`));
-        };
-        audio.play().catch(() => {
-          // playWithRetry: wait 200ms, unmute, try once more.
-          window.setTimeout(() => {
-            audio.muted = false;
-            audio.play().catch(reject);
-          }, 200);
-        });
-      } catch (err) {
-        reject(err as Error);
-      }
-    });
-
-  const playAll = async () => {
+  const playAll = async (fromTap = false) => {
     onAutoPlayConsumed?.();
     if (!fullText || blocks.length === 0) return;
-    if (state === "playing" || state === "loading") {
+    if (abortControllerRef.current) {
       stop();
       return;
     }
     stopAllVoicePlayback();
-    cancelledRef.current = false;
+    if (fromTap) primeRoomAudio();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const { signal } = controller;
+    const preferences = loadSpeechPreferences();
+    const fetchClip = (block: (typeof blocks)[number]) =>
+      getVoiceClip(block.persona, block.text, signal, preferences);
+
     setState("loading");
     try {
-      let nextClip: Promise<{ blob: Blob; provider: string | null }> | null = null;
+      let nextClip: Promise<CachedVoiceClip> | null = null;
       for (let i = 0; i < blocks.length; i++) {
         const block = blocks[i];
-        if (cancelledRef.current) break;
-        const clip = nextClip ?? fetchVoiceClip(block.persona, block.text);
+        signal.throwIfAborted();
+        const clip = nextClip ?? fetchClip(block);
         const following = blocks[i + 1];
-        nextClip = following ? fetchVoiceClip(following.persona, following.text) : null;
+        nextClip = following ? fetchClip(following) : null;
         if (nextClip) void nextClip.catch(() => undefined);
         const { blob } = await clip;
-        if (cancelledRef.current) break;
+        signal.throwIfAborted();
         setCurrent(block.persona);
         setState("playing");
-        await playBlob(block.persona, blob);
+        await playRoomAudio(blob, signal);
       }
-      if (!cancelledRef.current) {
-        setCurrent(null);
-        setState("idle");
-      }
-    } catch (err) {
-      if (isAbortError(err)) {
-        setCurrent(null);
-        setState("idle");
-        return;
-      }
-      if (isAutoplayBlockedError(err)) {
-        // Autoplay blocked — clips are cached. Wait for a user click.
-        setCurrent(null);
-        setState("idle");
-        return;
-      }
+      signal.throwIfAborted();
       setCurrent(null);
-      setState("error");
+      setState("idle");
+    } catch (err) {
+      if (signal.aborted) return;
+      setCurrent(null);
+      setState(isAbortError(err) || isAutoplayBlockedError(err) ? "idle" : "error");
+    } finally {
+      controller.abort();
+      if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
   };
 
@@ -2300,7 +2222,7 @@ function PlayRoomButton({
   return (
     <Button variant="ghost"
       type="button"
-      onClick={() => void playAll()}
+      onClick={() => void playAll(true)}
       className="inline-flex items-center gap-1 rounded border border-foreground/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-foreground opacity-100 transition-none hover:text-foreground"
       aria-label={label}
       title={`Plays ${blocks.map((b) => b.persona[0].toUpperCase() + b.persona.slice(1)).join(" → ")} in order`}

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isCalebVoice, speechProfile, type SpeechPreferences } from "@/lib/back-room/speech-options";
+import { isCalebVoice, isSpeechMode, speechRequest, type SpeechPreferences } from "@/lib/back-room/speech-options";
 
 type TtsBody = { persona?: unknown; text?: unknown; mode?: unknown; calebVoice?: unknown };
 type VoicePersona = "kaleb" | "irony";
@@ -26,21 +26,17 @@ async function tryElevenLabs(
   if (!apiKey) {
     return { failure: { status: 0, detail: "ElevenLabs connection missing" } };
   }
-  const lock = speechProfile(persona, preferences);
+  const { voiceId, body } = speechRequest(persona, preferences, clean);
   try {
     const upstream = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${lock.voiceId}/stream?output_format=mp3_44100_128`,
+      `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream?output_format=mp3_44100_128`,
       {
         method: "POST",
         headers: {
           "xi-api-key": apiKey,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          text: clean,
-          model_id: lock.model_id,
-          voice_settings: lock.voice_settings,
-        }),
+        body: JSON.stringify(body),
         signal,
       },
     );
@@ -60,8 +56,8 @@ async function tryElevenLabs(
           "Cache-Control": "no-store",
           "X-Voice-Provider": "elevenlabs",
           "X-Voice-Locked": "true",
-          "X-Voice-Model": lock.model_id,
-          "X-Voice-Id": lock.voiceId,
+          "X-Voice-Model": body.model_id,
+          "X-Voice-Id": voiceId,
         },
       }),
     };
@@ -95,7 +91,7 @@ export const Route = createFileRoute("/api/tts")({
             });
           }
           if (
-            (mode !== undefined && mode !== "original" && mode !== "turbo") ||
+            (mode !== undefined && !isSpeechMode(mode)) ||
             (calebVoice !== undefined && !isCalebVoice(calebVoice))
           ) {
             return new Response("Unsupported speech option", {
@@ -104,7 +100,7 @@ export const Route = createFileRoute("/api/tts")({
             });
           }
           const preferences: SpeechPreferences = {
-            mode: mode === "turbo" ? "turbo" : "original",
+            mode: isSpeechMode(mode) ? mode : "original",
             calebVoice: isCalebVoice(calebVoice) ? calebVoice : "chris",
           };
           const clean = cleanForTTS(text);

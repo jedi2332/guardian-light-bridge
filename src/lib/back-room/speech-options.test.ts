@@ -6,10 +6,12 @@ import {
   HIGH_QUALITY_MODEL,
   LOWER_COST_MODEL,
   RILEY_VOICE,
+  SPEECH_MODEL_KEY,
   VOICE_PROFILE_REVISION,
   legacyVoiceCachePrefixes,
   loadSpeechPreferences,
   speechProfile,
+  speechRequest,
   voiceCachePrefix,
 } from "./speech-options";
 
@@ -42,7 +44,9 @@ describe("selectable speech profiles", () => {
   });
 
   it("keeps Chris and the approved American conversational choices", () => {
-    expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual(["chris", "riley", "skyler", "sarah", "river"]);
+    expect(Object.keys(CALEB_VOICE_OPTIONS)).toEqual([
+      "chris", "riley", "skyler", "sarah", "river", "forge-riley",
+    ]);
     expect("lily" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("matilda" in CALEB_VOICE_OPTIONS).toBe(false);
     expect("alice" in CALEB_VOICE_OPTIONS).toBe(false);
@@ -135,6 +139,58 @@ describe("selectable speech profiles", () => {
       expect(loadSpeechPreferences()).toEqual({ mode: "turbo", calebVoice: "chris" });
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("restores Forge Riley independently of the historical Riley selection", () => {
+    const preferences = { mode: "forge", calebVoice: "forge-riley" } as const;
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => key === SPEECH_MODEL_KEY ? "forge" : "forge-riley",
+      },
+    });
+    try {
+      expect(loadSpeechPreferences()).toEqual(preferences);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(speechRequest("kaleb", preferences, "Ready to go?")).toEqual({
+      voiceId: "hA4zGnmTwX2NQiTRMt7o",
+      body: {
+        text: "Ready to go?",
+        model_id: "eleven_v4_turbo",
+        voice_settings: { stability: 0.46, similarity_boost: 0.85 },
+      },
+    });
+    expect(voiceCachePrefix("kaleb", preferences)).toContain("fantasy-forge-riley-v1");
+    expect(legacyVoiceCachePrefixes("kaleb", preferences)).toEqual([]);
+  });
+
+  it("sends Forge delivery cues only to the selected branded voices and uses fresh clips", () => {
+    const preferences = { mode: "forge", calebVoice: "chris" } as const;
+    const normal = { mode: "turbo", calebVoice: "chris" } as const;
+    expect(speechRequest("kaleb", preferences, "I’m Kaleb.").body).toEqual({
+      text: "[warm, confident] I’m Caleb.",
+      model_id: "eleven_v4_turbo",
+      language_code: "en",
+      apply_text_normalization: "auto",
+      voice_settings: { stability: 0.5, similarity_boost: 0.9 },
+    });
+    expect(speechRequest("irony", preferences, "Hey, Jed.")).toMatchObject({
+      voiceId: IRONY_VOICE_LOCK.voiceId,
+      body: {
+        text: "[bright, conversational] Hey, Jed.",
+        voice_settings: { stability: 0.5, similarity_boost: 0.88 },
+      },
+    });
+    expect(speechRequest("irony", preferences, "I’m sorry you’re hurt.").body).toMatchObject({
+      text: "[gently] I’m sorry you’re hurt.",
+      voice_settings: { stability: 0.65, similarity_boost: 0.88 },
+    });
+    expect(speechRequest("kaleb", normal, "I’m Kaleb.").body.text).toBe("I’m Kaleb.");
+    for (const persona of ["kaleb", "irony"] as const) {
+      expect(voiceCachePrefix(persona, preferences)).not.toBe(voiceCachePrefix(persona, normal));
+      expect(legacyVoiceCachePrefixes(persona, preferences)).toEqual([]);
     }
   });
 });
