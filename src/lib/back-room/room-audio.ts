@@ -15,23 +15,21 @@ function getRoomAudio(): HTMLAudioElement {
   return roomAudio;
 }
 
-export function primeRoomAudio(): void {
+export async function primeRoomAudio(): Promise<void> {
   if (primed || priming || stopActivePlayback || typeof Audio === "undefined") return;
 
   const audio = getRoomAudio();
   audio.src = SILENT_WAV;
   priming = true;
-  void audio.play()
-    .then(() => {
-      primed = true;
-      if (audio.src === SILENT_WAV) audio.pause();
-    })
-    .catch(() => {
-      // A later tap can prime the element again.
-    })
-    .finally(() => {
-      priming = false;
-    });
+  try {
+    await audio.play();
+    primed = true;
+    if (audio.src === SILENT_WAV) audio.pause();
+  } catch {
+    // A later tap can prime the element again.
+  } finally {
+    priming = false;
+  }
 }
 
 export async function playRoomAudio(blob: Blob, signal: AbortSignal): Promise<void> {
@@ -67,18 +65,18 @@ export async function playRoomAudio(blob: Blob, signal: AbortSignal): Promise<vo
     audio.playbackRate = 1;
     audio.load();
 
-    void audio.play().then(() => {
+    const start = async () => {
+      await audio.play();
       if (stopActivePlayback === abort) primed = true;
-    }).catch((error: unknown) => {
+    };
+    void start().catch((error: unknown) => {
       if (stopActivePlayback !== abort) return;
       if (!(error instanceof DOMException) || error.name !== "NotAllowedError") {
         finish(error);
         return;
       }
       retryTimer = setTimeout(() => {
-        void audio.play().then(() => {
-          if (stopActivePlayback === abort) primed = true;
-        }).catch(() => {
+        void start().catch(() => {
           if (stopActivePlayback === abort) finish(error);
         });
       }, 200);
