@@ -284,6 +284,48 @@ describe("room preservation", () => {
   });
 });
 
+describe("voice input turn boundaries", () => {
+  it("stops dictation on send and cannot reinsert an earlier transcript", async () => {
+    localStorage.setItem("war-room:voices-on:v1", "0");
+    localStorage.setItem("war-room:draft:v1", "");
+    type VoiceResult = { isFinal: boolean; 0: { transcript: string } };
+    type VoiceEvent = { results: VoiceResult[] };
+    class MockRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "en-US";
+      onresult: ((e: VoiceEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() { instances.push(this); }
+    }
+    const instances: MockRecognition[] = [];
+    vi.stubGlobal("webkitSpeechRecognition", MockRecognition);
+    render(<WarRoom />);
+    const composer = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }));
+    expect(instances).toHaveLength(1);
+    const oldHandler = instances[0].onresult!;
+    oldHandler({ results: [{ isFinal: true, 0: { transcript: "This was already sent" } }] });
+    await waitFor(() => expect(composer.value).toBe("This was already sent"));
+
+    fireEvent.submit(composer.closest("form")!);
+    await waitFor(() => expect(instances[0].stop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(composer.value).toBe(""));
+    oldHandler({ results: [{ isFinal: true, 0: { transcript: "This was already sent again" } }] });
+    expect(composer.value).toBe("");
+    expect(localStorage.getItem("war-room:draft:v1")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }));
+    expect(instances).toHaveLength(2);
+    instances[1].onresult!({ results: [{ isFinal: true, 0: { transcript: "Brand new words" } }] });
+    await waitFor(() => expect(composer.value).toBe("Brand new words"));
+  });
+});
+
 describe("speech selection", () => {
   it("uses Riley and lower-cost synthesis at normal playback speed, and isolates cached profiles", async () => {
     localStorage.setItem(
