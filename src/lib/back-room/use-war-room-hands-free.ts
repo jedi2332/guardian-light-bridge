@@ -146,7 +146,9 @@ export function useWarRoomHandsFree({
         if (recognition === next) recognition = null;
         if (active && mode === "listening") {
           clearTimeout(restartTimer);
-          restartTimer = setTimeout(startMic, 400);
+          // Allow a completed transcript's quiet timer to commit before
+          // reconnecting; avoid overlapping browser recognizers.
+          restartTimer = setTimeout(startMic, silenceTimer ? 1500 : 400);
         }
       };
       try {
