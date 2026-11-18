@@ -284,6 +284,48 @@ describe("room preservation", () => {
   });
 });
 
+describe("voice input turn boundaries", () => {
+  it("stops dictation on send and cannot reinsert an earlier transcript", async () => {
+    localStorage.setItem("war-room:voices-on:v1", "0");
+    localStorage.setItem("war-room:draft:v1", "");
+    type VoiceResult = { isFinal: boolean; 0: { transcript: string } };
+    type VoiceEvent = { results: VoiceResult[] };
+    class MockRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "en-US";
+      onresult: ((e: VoiceEvent) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() { instances.push(this); }
+    }
+    const instances: MockRecognition[] = [];
+    vi.stubGlobal("webkitSpeechRecognition", MockRecognition);
+    render(<WarRoom />);
+    const composer = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }));
+    expect(instances).toHaveLength(1);
+    const oldHandler = instances[0].onresult!;
+    oldHandler({ results: [{ isFinal: true, 0: { transcript: "This was already sent" } }] });
+    await waitFor(() => expect(composer.value).toBe("This was already sent"));
+
+    fireEvent.submit(composer.closest("form")!);
+    await waitFor(() => expect(instances[0].stop).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(composer.value).toBe(""));
+    oldHandler({ results: [{ isFinal: true, 0: { transcript: "This was already sent again" } }] });
+    expect(composer.value).toBe("");
+    expect(localStorage.getItem("war-room:draft:v1")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start voice input" }));
+    expect(instances).toHaveLength(2);
+    instances[1].onresult!({ results: [{ isFinal: true, 0: { transcript: "Brand new words" } }] });
+    await waitFor(() => expect(composer.value).toBe("Brand new words"));
+  });
+});
+
 describe("speech selection", () => {
   it("uses Riley and lower-cost synthesis at normal playback speed, and isolates cached profiles", async () => {
     localStorage.setItem(
@@ -299,7 +341,7 @@ describe("speech selection", () => {
     localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "riley-test": "kaleb" }));
     // A leftover Turbo playback preference must never accelerate audio again.
     localStorage.setItem("war-room:voice-speed:v1", "turbo");
-    const audios: Array<{ playbackRate: number; pause: ReturnType<typeof vi.fn> }> = [];
+    const audios: Array<{ playbackRate: number; pause: ReturnType<typeof vi.fn>; play: ReturnType<typeof vi.fn> }> = [];
     vi.stubGlobal(
       "Audio",
       class {
@@ -332,6 +374,7 @@ describe("speech selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
     await waitFor(() => expect(audios).toHaveLength(1));
     expect(audios[0].playbackRate).toBe(1);
+    const firstPlayCount = audios[0].play.mock.calls.length;
     const synthesisCalls = () =>
       vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/tts");
     expect(JSON.parse(String(synthesisCalls()[0][1]?.body))).toMatchObject({
@@ -344,7 +387,10 @@ describe("speech selection", () => {
     });
     expect(audios[0].pause).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
-    await waitFor(() => expect(audios).toHaveLength(2));
+    // The same primed audio element handles every voice profile on phones.
+    await waitFor(() => expect(audios[0].play.mock.calls.length).toBeGreaterThan(firstPlayCount));
+    expect(audios).toHaveLength(1);
+    const secondPlayCount = audios[0].play.mock.calls.length;
     expect(synthesisCalls()).toHaveLength(2);
     expect(JSON.parse(String(synthesisCalls()[1][1]?.body))).toMatchObject({
       mode: "original",
@@ -354,7 +400,8 @@ describe("speech selection", () => {
       target: { value: "turbo" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
-    await waitFor(() => expect(audios).toHaveLength(3));
+    await waitFor(() => expect(audios[0].play.mock.calls.length).toBeGreaterThan(secondPlayCount));
+    expect(audios).toHaveLength(1);
     expect(synthesisCalls()).toHaveLength(2);
     expect(localStorage.getItem("war-room:caleb-voice:v1")).toBe("riley");
     expect(localStorage.getItem("war-room:voice-speed:v1")).toBe("turbo");
