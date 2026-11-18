@@ -7,10 +7,13 @@ let priming = false;
 let stopActivePlayback: (() => void) | undefined;
 
 function getRoomAudio(): HTMLAudioElement {
-  if (!roomAudio) {
+  // A new Audio constructor (e.g. a replaced Android audio environment or
+  // test audio shim) must not reuse a stale element from the previous context.
+  if (!roomAudio || !(roomAudio instanceof Audio)) {
     roomAudio = new Audio();
     roomAudio.preload = "auto";
-    roomAudio.setAttribute("playsinline", "");
+    roomAudio.setAttribute?.("playsinline", "");
+    primed = false;
   }
   return roomAudio;
 }
@@ -21,7 +24,8 @@ export function primeRoomAudio(): void {
   const audio = getRoomAudio();
   audio.src = SILENT_WAV;
   priming = true;
-  void audio.play()
+  // Promise.resolve also tolerates minimal platform/test audio shims.
+  void Promise.resolve(audio.play())
     .then(() => {
       primed = true;
       if (audio.src === SILENT_WAV) audio.pause();
@@ -42,15 +46,18 @@ export async function playRoomAudio(blob: Blob, signal: AbortSignal): Promise<vo
 
   return new Promise<void>((resolve, reject) => {
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
     const finish = (error?: unknown) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(retryTimer);
-      stopActivePlayback = undefined;
+      if (stopActivePlayback === abort) stopActivePlayback = undefined;
       signal.removeEventListener("abort", abort);
-      audio.removeEventListener("ended", ended);
-      audio.removeEventListener("error", failed);
+      audio.removeEventListener?.("ended", ended);
+      audio.removeEventListener?.("error", failed);
       audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
+      audio.removeAttribute?.("src");
+      audio.load?.();
       URL.revokeObjectURL(url);
       if (error === undefined) resolve();
       else reject(error);
@@ -61,27 +68,31 @@ export async function playRoomAudio(blob: Blob, signal: AbortSignal): Promise<vo
 
     stopActivePlayback = abort;
     signal.addEventListener("abort", abort, { once: true });
-    audio.addEventListener("ended", ended);
-    audio.addEventListener("error", failed);
+    audio.addEventListener?.("ended", ended);
+    audio.addEventListener?.("error", failed);
     audio.src = url;
     audio.playbackRate = 1;
-    audio.load();
+    audio.load?.();
 
-    void audio.play().then(() => {
-      if (stopActivePlayback === abort) primed = true;
-    }).catch((error: unknown) => {
-      if (stopActivePlayback !== abort) return;
-      if (!(error instanceof DOMException) || error.name !== "NotAllowedError") {
-        finish(error);
-        return;
-      }
-      retryTimer = setTimeout(() => {
-        void audio.play().then(() => {
-          if (stopActivePlayback === abort) primed = true;
-        }).catch(() => {
-          if (stopActivePlayback === abort) finish(error);
-        });
-      }, 200);
-    });
+    void Promise.resolve(audio.play())
+      .then(() => {
+        if (stopActivePlayback === abort) primed = true;
+      })
+      .catch((error: unknown) => {
+        if (stopActivePlayback !== abort) return;
+        if (!(error instanceof DOMException) || error.name !== "NotAllowedError") {
+          finish(error);
+          return;
+        }
+        retryTimer = setTimeout(() => {
+          void Promise.resolve(audio.play())
+            .then(() => {
+              if (stopActivePlayback === abort) primed = true;
+            })
+            .catch(() => {
+              if (stopActivePlayback === abort) finish(error);
+            });
+        }, 200);
+      });
   });
 }
