@@ -74,21 +74,25 @@ export async function playRoomAudio(blob: Blob, signal: AbortSignal): Promise<vo
     audio.playbackRate = 1;
     audio.load?.();
 
-    void Promise.resolve(audio.play()).then(() => {
-      if (stopActivePlayback === abort) primed = true;
-    }).catch((error: unknown) => {
-      if (stopActivePlayback !== abort) return;
-      if (!(error instanceof DOMException) || error.name !== "NotAllowedError") {
-        finish(error);
-        return;
-      }
-      retryTimer = setTimeout(() => {
-        void Promise.resolve(audio.play()).then(() => {
-          if (stopActivePlayback === abort) primed = true;
-        }).catch(() => {
-          if (stopActivePlayback === abort) finish(error);
-        });
-      }, 200);
-    });
+    void Promise.resolve(audio.play())
+      .then(() => {
+        if (stopActivePlayback === abort) primed = true;
+      })
+      .catch((error: unknown) => {
+        if (stopActivePlayback !== abort) return;
+        if (!(error instanceof DOMException) || error.name !== "NotAllowedError") {
+          finish(error);
+          return;
+        }
+        retryTimer = setTimeout(() => {
+          void Promise.resolve(audio.play())
+            .then(() => {
+              if (stopActivePlayback === abort) primed = true;
+            })
+            .catch(() => {
+              if (stopActivePlayback === abort) finish(error);
+            });
+        }, 200);
+      });
   });
 }

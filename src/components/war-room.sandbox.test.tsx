@@ -181,7 +181,10 @@ describe("room preservation", () => {
         },
       ]),
     );
-    localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "room-playback": "room" }));
+    localStorage.setItem(
+      "war-room:message-personas:v1",
+      JSON.stringify({ "room-playback": "room" }),
+    );
     vi.stubGlobal(
       "Audio",
       class {
@@ -299,7 +302,9 @@ describe("voice input turn boundaries", () => {
       onend: (() => void) | null = null;
       start = vi.fn();
       stop = vi.fn();
-      constructor() { instances.push(this); }
+      constructor() {
+        instances.push(this);
+      }
     }
     const instances: MockRecognition[] = [];
     vi.stubGlobal("webkitSpeechRecognition", MockRecognition);
@@ -341,7 +346,11 @@ describe("speech selection", () => {
     localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "riley-test": "kaleb" }));
     // A leftover Turbo playback preference must never accelerate audio again.
     localStorage.setItem("war-room:voice-speed:v1", "turbo");
-    const audios: Array<{ playbackRate: number; pause: ReturnType<typeof vi.fn>; play: ReturnType<typeof vi.fn> }> = [];
+    const audios: Array<{
+      playbackRate: number;
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+    }> = [];
     vi.stubGlobal(
       "Audio",
       class {
@@ -413,9 +422,9 @@ describe("normal room requests", () => {
   it("leaves policy selection to the server instead of sending testing controls", () => {
     render(<WarRoom />);
     const transport = chatState.transport as {
-      prepareSendMessagesRequest: (options: {
-        messages: UIMessage[];
-      }) => { body: Record<string, unknown> };
+      prepareSendMessagesRequest: (options: { messages: UIMessage[] }) => {
+        body: Record<string, unknown>;
+      };
     };
     const prepared = transport.prepareSendMessagesRequest({ messages: [] });
     expect(prepared.body).not.toHaveProperty("guardian");
@@ -425,10 +434,12 @@ describe("normal room requests", () => {
   it("still prevents speech for a server-blocked reply without persisting diagnostic data", async () => {
     const { act } = await import("@testing-library/react");
     render(<WarRoom />);
-    act(() => chatState.onData?.({
-      type: "data-guardian-mode",
-      data: { mode: "enforce", result: "input_blocked", replyId: "old-irony" },
-    }));
+    act(() =>
+      chatState.onData?.({
+        type: "data-guardian-mode",
+        data: { mode: "enforce", result: "input_blocked", replyId: "old-irony" },
+      }),
+    );
     expect(screen.queryByRole("button", { name: "Hear Irony" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Download irony MP3" })).toBeNull();
     expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(2);

@@ -2,7 +2,26 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import {
+  Anchor,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  FileText,
+  Flame,
+  Link2,
+  Mic,
+  MicOff,
+  Paperclip,
+  Sparkles,
+  Trash2,
+  Upload,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -47,7 +66,15 @@ type PersonaKey = "room" | "kaleb" | "irony";
 
 const PERSONAS: Record<
   PersonaKey,
-  { name: string; tag: string; icon: typeof Flame; ring: string; chip: string; blurb: string; textClass: string }
+  {
+    name: string;
+    tag: string;
+    icon: typeof Flame;
+    ring: string;
+    chip: string;
+    blurb: string;
+    textClass: string;
+  }
 > = {
   room: {
     name: "The Room",
@@ -165,18 +192,23 @@ type CachedVoiceClip = { blob: Blob; provider: string | null };
 
 const MAX_VOICE_CACHE_ITEMS = 36;
 const voiceClipMemory = new Map<string, CachedVoiceClip>();
-const voiceClipRequests = new Map<string, { promise: Promise<CachedVoiceClip>; signal?: AbortSignal }>();
+const voiceClipRequests = new Map<
+  string,
+  { promise: Promise<CachedVoiceClip>; signal?: AbortSignal }
+>();
 
 function cleanVoiceText(text: string): string {
-  return text
-    .replace(/\[SFX:[^\]]*\]/gi, "")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    // Never speak the speaker's name label ("Kaleb:", "Irony:") — gold standard duo rule.
-    .replace(/(^|\n)[ \t>#*_-]*(?:Kaleb|Caleb|Irony|Sophie)(?:\s*\([^)\n]*\))?\s*:\s*/gi, "$1")
-    .replace(/[*_`>#]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 2500);
+  return (
+    text
+      .replace(/\[SFX:[^\]]*\]/gi, "")
+      .replace(/\*\*(.*?)\*\*/g, "$1")
+      // Never speak the speaker's name label ("Kaleb:", "Irony:") — gold standard duo rule.
+      .replace(/(^|\n)[ \t>#*_-]*(?:Kaleb|Caleb|Irony|Sophie)(?:\s*\([^)\n]*\))?\s*:\s*/gi, "$1")
+      .replace(/[*_`>#]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 2500)
+  );
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -185,9 +217,7 @@ async function sha256Hex(input: string): Promise<string> {
   }
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 async function voiceCacheKeys(
@@ -218,14 +248,16 @@ async function readCachedVoiceClip(key: string): Promise<CachedVoiceClip | null>
   if (typeof window === "undefined" || !("indexedDB" in window)) return null;
   try {
     const db = await openPersistenceDb();
-    const stored = await new Promise<{ blob?: Blob; provider?: string | null } | null>((resolve, reject) => {
-      const tx = db.transaction(DB_STORE, "readonly");
-      const request = tx.objectStore(DB_STORE).get(key);
-      request.onsuccess = () => resolve(request.result ?? null);
-      request.onerror = () => reject(request.error);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
-    });
+    const stored = await new Promise<{ blob?: Blob; provider?: string | null } | null>(
+      (resolve, reject) => {
+        const tx = db.transaction(DB_STORE, "readonly");
+        const request = tx.objectStore(DB_STORE).get(key);
+        request.onsuccess = () => resolve(request.result ?? null);
+        request.onerror = () => reject(request.error);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+      },
+    );
     if (stored?.blob instanceof Blob) {
       const clip = { blob: stored.blob, provider: stored.provider ?? null };
       rememberVoiceClip(key, clip);
@@ -301,9 +333,12 @@ async function getVoiceClip(
       if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
       const blob = await res.blob();
       if (!(await isPlayableVoiceBlob(blob))) throw new Error("No playable voice audio returned");
-      const audioBlob = blob.type.includes("audio") ? blob : new Blob([blob], { type: "audio/mpeg" });
+      const audioBlob = blob.type.includes("audio")
+        ? blob
+        : new Blob([blob], { type: "audio/mpeg" });
       const provider = res.headers.get("X-Voice-Provider");
-      if (provider !== "elevenlabs") throw new Error("Branded voice unavailable; no substitute voice will play.");
+      if (provider !== "elevenlabs")
+        throw new Error("Branded voice unavailable; no substitute voice will play.");
       const clip = { blob: audioBlob, provider };
       await writeCachedVoiceClip(key, clip);
       return clip;
@@ -469,8 +504,14 @@ async function readPersistedMessages(): Promise<UIMessage[]> {
       }
       resolve(Array.isArray(value) ? (value as UIMessage[]) : []);
     };
-    request.onerror = () => { db.close(); reject(request.error); };
-    tx.onabort = () => { db.close(); reject(tx.error); };
+    request.onerror = () => {
+      db.close();
+      reject(request.error);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
     tx.oncomplete = () => db.close();
   });
 }
@@ -489,7 +530,10 @@ async function writePersistedMessages(messages: UIMessage[]): Promise<void> {
       db.close();
       reject(tx.error);
     };
-    tx.onabort = () => { db.close(); reject(tx.error); };
+    tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
   });
 }
 
@@ -588,7 +632,7 @@ export function WarRoom() {
           },
         }),
       }),
-    []
+    [],
   );
 
   // Retain server release status only to avoid voicing a blocked reply.
@@ -647,7 +691,8 @@ export function WarRoom() {
         if (stored.length > 0) setMessages(mergeSavedMessages(stored, messagesRef.current));
       })
       .catch(() => {
-        if (!cancelled) setSaveWarning("Full chat recovery unavailable. Export a backup before leaving.");
+        if (!cancelled)
+          setSaveWarning("Full chat recovery unavailable. Export a backup before leaving.");
       })
       .finally(() => {
         if (!cancelled) setPersistenceReady(true);
@@ -697,21 +742,32 @@ export function WarRoom() {
     persistQueueRef.current = persistQueueRef.current
       .then(() => writePersistedMessages(messages))
       .then(() => setSaveWarning(null))
-      .catch(() => setSaveWarning(backupSaved
-        ? "Chat text saved in this browser. Full backup unavailable; export before leaving."
-        : "Browser storage is full or blocked. Export your chat before leaving."));
+      .catch(() =>
+        setSaveWarning(
+          backupSaved
+            ? "Chat text saved in this browser. Full backup unavailable; export before leaving."
+            : "Browser storage is full or blocked. Export your chat before leaving.",
+        ),
+      );
   }, [messages, persistenceReady]);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const statusRef = useRef(status);
-  useEffect(() => { statusRef.current = status; }, [status]);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const preserveDraft = () => {
       if (textareaRef.current) saveDraftNow(textareaRef.current.value);
       try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compactMessages(messagesRef.current)));
-      } catch { /* Existing history stays intact if storage is unavailable. */ }
+        window.localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(compactMessages(messagesRef.current)),
+        );
+      } catch {
+        /* Existing history stays intact if storage is unavailable. */
+      }
     };
     window.addEventListener("pagehide", preserveDraft);
     window.addEventListener("beforeunload", preserveDraft);
@@ -786,11 +842,14 @@ export function WarRoom() {
       // Same release gating as manual voice playback. A blocked reply stays
       // silent even when live talk is enabled.
       if (guardianRun?.replyId === reply.id && guardianRun.result !== "released") return;
-      const text = reply.parts.filter((part) => part.type === "text").map((part) => part.text).join("").trim();
+      const text = reply.parts
+        .filter((part) => part.type === "text")
+        .map((part) => part.text)
+        .join("")
+        .trim();
       const replyPersona = messagePersonas[reply.id] ?? personaRef.current;
-      const blocks = replyPersona === "room"
-        ? parseRoomBlocks(text)
-        : [{ persona: replyPersona, text }];
+      const blocks =
+        replyPersona === "room" ? parseRoomBlocks(text) : [{ persona: replyPersona, text }];
       if (blocks.length === 0) throw new Error("No labeled room voices available");
       const preferences = loadSpeechPreferences();
       for (const block of blocks) {
@@ -816,13 +875,17 @@ export function WarRoom() {
         draft: textareaRef.current?.value ?? loadDraft(),
       },
       null,
-      2
+      2,
     );
     const transcript = formatChatForCopy(messages);
     const payload = `${transcript}\n\n--- MACHINE-READABLE MERGE BACKUP ---\n${backup}`;
     const name = `caleb-war-room-${new Date().toISOString().slice(0, 10)}.txt`;
     const file = new File([payload], name, { type: "text/plain;charset=utf-8" });
-    if (!directDownload && navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
+    if (
+      !directDownload &&
+      navigator.canShare?.({ files: [file] }) &&
+      typeof navigator.share === "function"
+    ) {
       void navigator.share({ files: [file], title: name }).catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") return;
         setExportNotice("Sharing unavailable. Tap Download chat instead.");
@@ -864,9 +927,7 @@ export function WarRoom() {
 
   const clearRoom = async () => {
     if (typeof window === "undefined") return;
-    const ok = window.confirm(
-      "Wipe the whole War Room chat? This can't be undone."
-    );
+    const ok = window.confirm("Wipe the whole War Room chat? This can't be undone.");
     if (!ok) return;
     setMessages([]);
     window.localStorage.removeItem(STORAGE_KEY);
@@ -880,7 +941,11 @@ export function WarRoom() {
     <div className="flex h-screen min-h-0 min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <OtherAddressNotice empty={messages.length === 0} />
       {showPrompt && (
-        <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
+        <SystemPromptViewer
+          persona={persona}
+          lastPayload={lastPayload}
+          onClose={() => setShowPrompt(false)}
+        />
       )}
       {/* Header */}
       <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
@@ -893,9 +958,7 @@ export function WarRoom() {
               <Flame className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-sm font-semibold leading-tight text-foreground">
-                War Room
-              </div>
+              <div className="text-sm font-semibold leading-tight text-foreground">War Room</div>
               <div className="text-xs text-foreground">
                 <span className="text-persona-kaleb">Kaleb</span>
                 <span> · </span>
@@ -904,10 +967,29 @@ export function WarRoom() {
             </div>
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            {saveWarning && <p role="alert" className="w-full text-xs text-foreground">{saveWarning}</p>}
-            {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
-            {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
-            <Button variant="ghost"
+            {saveWarning && (
+              <p role="alert" className="w-full text-xs text-foreground">
+                {saveWarning}
+              </p>
+            )}
+            {exportNotice && (
+              <p role="status" className="w-full text-xs text-foreground">
+                {exportNotice}
+              </p>
+            )}
+            {exportNotice && (
+              <Button
+                variant="outline"
+                onClick={() => exportRoom(true)}
+                aria-label="Download chat backup"
+                className="min-h-12 text-xs"
+              >
+                <Download className="h-4 w-4" />
+                Download chat
+              </Button>
+            )}
+            <Button
+              variant="ghost"
               onClick={() => {
                 if (!voicesOn) primeRoomAudio();
                 setVoicesOn((v) => !v);
@@ -916,7 +998,7 @@ export function WarRoom() {
                 "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
                 voicesOn
                   ? "border-primary/70 bg-primary/10 text-foreground"
-                  : "border-border/70 text-foreground hover:border-border hover:text-foreground"
+                  : "border-border/70 text-foreground hover:border-border hover:text-foreground",
               )}
               aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
               title={
@@ -925,17 +1007,16 @@ export function WarRoom() {
                   : "Voices OFF — new replies will stay silent until you turn this back on."
               }
             >
-              {voicesOn ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
+              {voicesOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
               {voicesOn ? "Voices on" : "Voices off"}
             </Button>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               type="button"
               aria-pressed={handsFreeOn}
-              aria-label={handsFreeOn ? "End hands-free conversation" : "Start hands-free conversation"}
+              aria-label={
+                handsFreeOn ? "End hands-free conversation" : "Start hands-free conversation"
+              }
               onClick={() => {
                 if (handsFreeOn) {
                   setHandsFreeOn(false);
@@ -950,7 +1031,9 @@ export function WarRoom() {
               }}
               className={cn(
                 "inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-xs font-semibold",
-                handsFreeOn ? "border-primary bg-primary/20 text-foreground" : "border-border/70 text-foreground",
+                handsFreeOn
+                  ? "border-primary bg-primary/20 text-foreground"
+                  : "border-border/70 text-foreground",
               )}
               title="Hands-free beta: speak to interrupt replies; your speech sends after a short pause"
             >
@@ -977,7 +1060,9 @@ export function WarRoom() {
                     className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
                   >
                     {Object.entries(CALEB_VOICE_OPTIONS).map(([value, option]) => (
-                      <option key={value} value={value}>{option.label}</option>
+                      <option key={value} value={value}>
+                        {option.label}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -1002,7 +1087,8 @@ export function WarRoom() {
                 <span>Sophie stays Jessica · bright American</span>
               </div>
             </details>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={() => setShowPrompt(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"
               aria-label="Show the instructions the AI sees"
@@ -1011,7 +1097,8 @@ export function WarRoom() {
               <Eye className="h-3.5 w-3.5" />
               What they see
             </Button>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={async () => {
                 const transcript = formatChatForCopy(messages);
                 const ok = await copyTextSafe(transcript);
@@ -1031,7 +1118,8 @@ export function WarRoom() {
               )}
               {copied ? "Copied" : "Copy"}
             </Button>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={async () => {
                 const ok = await copyTextSafe(window.location.href);
                 if (ok) {
@@ -1050,7 +1138,8 @@ export function WarRoom() {
               )}
               {shared ? "Link copied" : "Share"}
             </Button>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={() => exportRoom(true)}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Download room export"
@@ -1076,7 +1165,8 @@ export function WarRoom() {
                 }}
               />
             </label>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={clearRoom}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
               aria-label="Clear conversation"
@@ -1090,7 +1180,17 @@ export function WarRoom() {
         {handsFreeOn && (
           <div className="mx-auto max-w-4xl px-4 pb-3" role="status" aria-live="polite">
             <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs text-foreground">
-              <strong>{handsFree.phase === "listening" ? "Listening" : handsFree.phase === "thinking" ? "Thinking" : handsFree.phase === "speaking" ? "Speaking · say wait to interrupt" : handsFree.phase === "paused" ? "Paused" : "Microphone unavailable"}</strong>
+              <strong>
+                {handsFree.phase === "listening"
+                  ? "Listening"
+                  : handsFree.phase === "thinking"
+                    ? "Thinking"
+                    : handsFree.phase === "speaking"
+                      ? "Speaking · say wait to interrupt"
+                      : handsFree.phase === "paused"
+                        ? "Paused"
+                        : "Microphone unavailable"}
+              </strong>
               {handsFree.transcript && <span> · {handsFree.transcript}</span>}
               {handsFree.notice && <span className="block pt-1">{handsFree.notice}</span>}
             </div>
@@ -1105,19 +1205,29 @@ export function WarRoom() {
               const Icon = p.icon;
               const isActive = key === persona;
               return (
-                <Button variant="ghost"
+                <Button
+                  variant="ghost"
                   key={key}
                   onClick={() => setPersona(key)}
                   className={cn(
                     "group flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
                     isActive
-                      ? cn("border-transparent ring-2 ring-offset-2 ring-offset-background text-foreground", p.ring, p.chip)
-                      : "border-border/70 text-foreground hover:text-foreground hover:border-border"
+                      ? cn(
+                          "border-transparent ring-2 ring-offset-2 ring-offset-background text-foreground",
+                          p.ring,
+                          p.chip,
+                        )
+                      : "border-border/70 text-foreground hover:text-foreground hover:border-border",
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span className={cn(isActive ? "text-foreground" : p.textClass)}>{p.name}</span>
-                  <span className={cn("hidden sm:inline text-[10px]", isActive ? "text-foreground" : "")}>
+                  <span
+                    className={cn(
+                      "hidden sm:inline text-[10px]",
+                      isActive ? "text-foreground" : "",
+                    )}
+                  >
                     · {p.tag}
                   </span>
                 </Button>
@@ -1148,7 +1258,7 @@ export function WarRoom() {
                 <MessageContent
                   className={cn(
                     m.role === "assistant" &&
-                      "bg-transparent p-0 text-foreground [&_p]:text-foreground [&_li]:text-foreground [&_strong]:text-foreground [&_code]:text-foreground"
+                      "bg-transparent p-0 text-foreground [&_p]:text-foreground [&_li]:text-foreground [&_strong]:text-foreground [&_code]:text-foreground",
                   )}
                 >
                   {m.role === "user" ? (
@@ -1166,45 +1276,51 @@ export function WarRoom() {
                         {voicesOn &&
                           !(guardianRun?.replyId === m.id && guardianRun.result !== "released") &&
                           (() => {
-                          const msgPersona = messagePersonas[m.id] ?? persona;
-                          // A two-voice reply always plays as the Room (each voice reads only its own part),
-                          // even if the message was tagged to one persona; otherwise Irony reads "Kaleb:" aloud.
-                          const roomBlocks = parseRoomBlocks(m.parts.map((p) => (p.type === "text" ? p.text : "")).join(""));
-                          const isDuo = new Set(roomBlocks.map((b) => b.persona)).size > 1;
-                          if (!isDuo && (msgPersona === "kaleb" || msgPersona === "irony")) {
-                            return (
-                              <>
-                                <PlayVoiceButton
+                            const msgPersona = messagePersonas[m.id] ?? persona;
+                            // A two-voice reply always plays as the Room (each voice reads only its own part),
+                            // even if the message was tagged to one persona; otherwise Irony reads "Kaleb:" aloud.
+                            const roomBlocks = parseRoomBlocks(
+                              m.parts.map((p) => (p.type === "text" ? p.text : "")).join(""),
+                            );
+                            const isDuo = new Set(roomBlocks.map((b) => b.persona)).size > 1;
+                            if (!isDuo && (msgPersona === "kaleb" || msgPersona === "irony")) {
+                              return (
+                                <>
+                                  <PlayVoiceButton
                                     key={`play:${speechKey}`}
-                                  message={m}
-                                  persona={msgPersona}
-                                  autoPlay={autoVoiceMessageId === m.id}
-                                  onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                                />
+                                    message={m}
+                                    persona={msgPersona}
+                                    autoPlay={autoVoiceMessageId === m.id}
+                                    onAutoPlayConsumed={() =>
+                                      setAutoVoiceMessageId((id) => (id === m.id ? null : id))
+                                    }
+                                  />
                                   <DownloadVoiceButton
                                     key={`save:${speechKey}`}
                                     message={m}
                                     persona={msgPersona}
                                   />
+                                </>
+                              );
+                            }
+                            return (
+                              <>
+                                <PlayRoomButton
+                                  key={`room:${speechKey}`}
+                                  message={m}
+                                  autoPlay={autoVoiceMessageId === m.id}
+                                  onAutoPlayConsumed={() =>
+                                    setAutoVoiceMessageId((id) => (id === m.id ? null : id))
+                                  }
+                                />
+                                <DownloadRoomRecordingButton
+                                  key={`room-recording:${speechKey}`}
+                                  message={m}
+                                  allowSingle={msgPersona === "room"}
+                                />
                               </>
                             );
-                          }
-                          return (
-                            <>
-                              <PlayRoomButton
-                                key={`room:${speechKey}`}
-                                message={m}
-                                autoPlay={autoVoiceMessageId === m.id}
-                                onAutoPlayConsumed={() => setAutoVoiceMessageId((id) => (id === m.id ? null : id))}
-                              />
-                              <DownloadRoomRecordingButton
-                                key={`room-recording:${speechKey}`}
-                                message={m}
-                                allowSingle={msgPersona === "room"}
-                              />
-                            </>
-                          );
-                        })()}
+                          })()}
                       </div>
                     </>
                   )}
@@ -1317,7 +1433,11 @@ function VoiceInputButton() {
       old.onresult = null;
       old.onerror = null;
       old.onend = null;
-      try { old.stop(); } catch { /* recognition already closed */ }
+      try {
+        old.stop();
+      } catch {
+        /* recognition already closed */
+      }
     }
     setListening(false);
   }, []);
@@ -1360,7 +1480,9 @@ function VoiceInputButton() {
         .filter(Boolean)
         .join(" ");
       const prefix = startingDraftRef.current.trimEnd();
-      textInput.setInput([prefix, recognizedText].filter(Boolean).join(prefix && recognizedText ? " " : ""));
+      textInput.setInput(
+        [prefix, recognizedText].filter(Boolean).join(prefix && recognizedText ? " " : ""),
+      );
     };
     recognition.onerror = () => {
       if (recognitionRef.current !== recognition) return;
@@ -1399,11 +1521,12 @@ function VoiceInputButton() {
       >
         {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
       </button>
-      <span className="sr-only" role="status">{voiceInputMessage}</span>
+      <span className="sr-only" role="status">
+        {voiceInputMessage}
+      </span>
     </>
   );
 }
-
 
 function ComposerAttachments() {
   const { attachments } = usePromptInputController();
@@ -1419,7 +1542,8 @@ function ComposerAttachments() {
           >
             <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
             <AttachmentComposerPreview file={file} />
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               type="button"
               className="grid h-5 w-5 shrink-0 place-items-center rounded-sm text-foreground hover:bg-voice-surface/10"
               aria-label={`Remove ${file.filename ?? "attachment"}`}
@@ -1439,7 +1563,12 @@ function AttachmentComposerPreview({ file }: { file: FileUIPart }) {
   if (type.startsWith("video/") && file.url) {
     return (
       <div className="flex max-w-56 flex-col gap-1 sm:max-w-80">
-        <video src={file.url} controls preload="metadata" className="max-h-24 max-w-full rounded border border-border/60" />
+        <video
+          src={file.url}
+          controls
+          preload="metadata"
+          className="max-h-24 max-w-full rounded border border-border/60"
+        />
         <span className="truncate text-foreground">{file.filename ?? "video"}</span>
       </div>
     );
@@ -1536,7 +1665,8 @@ function SystemPromptViewer({
             </div>
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={async () => {
                 if (!data) return;
                 const ok = await copyTextSafe(shownText);
@@ -1547,10 +1677,15 @@ function SystemPromptViewer({
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground hover:border-border"
             >
-              {copiedPrompt ? <Check className="h-3.5 w-3.5 text-green-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedPrompt ? (
+                <Check className="h-3.5 w-3.5 text-green-400" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               {copiedPrompt ? "Copied" : "Copy"}
             </Button>
-            <Button variant="ghost"
+            <Button
+              variant="ghost"
               onClick={onClose}
               className="grid h-8 w-8 place-items-center rounded-md text-foreground hover:bg-voice-surface/10"
               aria-label="Close"
@@ -1560,13 +1695,15 @@ function SystemPromptViewer({
           </div>
         </div>
         <div className="flex gap-2 border-b border-border/60 px-4 py-2">
-          <Button variant="ghost"
+          <Button
+            variant="ghost"
             onClick={() => setTab("system")}
             className={`rounded-md px-2.5 py-1 text-xs ${tab === "system" ? "bg-voice-surface/15 text-foreground" : "text-foreground hover:bg-muted"}`}
           >
             Standing instructions
           </Button>
-          <Button variant="ghost"
+          <Button
+            variant="ghost"
             onClick={() => setTab("payload")}
             className={`rounded-md px-2.5 py-1 text-xs ${tab === "payload" ? "bg-voice-surface/15 text-foreground" : "text-foreground hover:bg-muted"}`}
           >
@@ -1631,9 +1768,7 @@ function OtherAddressNotice({ empty }: { empty: boolean }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const host = window.location.hostname;
-    const match = host.match(
-      /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i
-    );
+    const match = host.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
     if (!match) return;
     const id = match[1];
     const candidates = [
@@ -1680,7 +1815,7 @@ async function addInlineAttachmentText(text: string, files: FileUIPart[]) {
     blocks.push(
       `--- FILE: ${file.filename ?? "attachment"} ---\n\`\`\`${fence}\n${clipped}\n\`\`\`${
         clipped.length < content.length ? "\n[File truncated for message size.]" : ""
-      }`
+      }`,
     );
   }
 
@@ -1695,7 +1830,8 @@ function shouldInlineFile(file: FileUIPart) {
   const mediaType = (file.mediaType ?? "").toLowerCase();
   if (name.endsWith(".env")) return false;
   if (mediaType.startsWith("text/")) return true;
-  if (mediaType.includes("json") || mediaType.includes("xml") || mediaType.includes("yaml")) return true;
+  if (mediaType.includes("json") || mediaType.includes("xml") || mediaType.includes("yaml"))
+    return true;
   return [...INLINABLE_EXTENSIONS].some((ext) => name.endsWith(ext));
 }
 
@@ -1758,9 +1894,7 @@ async function readFilePartAsText(file: FileUIPart) {
     if (header.includes(";base64")) {
       const binary = window.atob(payload);
       const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-      return isBinaryish(file)
-        ? renderBinary(bytes)
-        : new TextDecoder().decode(bytes);
+      return isBinaryish(file) ? renderBinary(bytes) : new TextDecoder().decode(bytes);
     }
     return decodeURIComponent(payload);
   } catch {
@@ -1795,7 +1929,14 @@ function UserMessageBody({ message }: { message: UIMessage }) {
           );
         }
         if (part.type === "file") {
-          return <AttachmentPreview key={i} url={part.url} mediaType={part.mediaType} filename={part.filename} />;
+          return (
+            <AttachmentPreview
+              key={i}
+              url={part.url}
+              mediaType={part.mediaType}
+              filename={part.filename}
+            />
+          );
         }
         return null;
       })}
@@ -1804,9 +1945,7 @@ function UserMessageBody({ message }: { message: UIMessage }) {
 }
 
 function AssistantBody({ message }: { message: UIMessage }) {
-  const text = message.parts
-    .map((p) => (p.type === "text" ? p.text : ""))
-    .join("");
+  const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
   return (
     <div className="prose prose-invert prose-sm max-w-none prose-p:text-foreground prose-li:text-foreground prose-headings:text-foreground prose-a:text-primary">
       <Streamdown components={{ strong: ColoredStrong as never }}>{text}</Streamdown>
@@ -1822,7 +1961,8 @@ function MessageCopyButton({ message }: { message: UIMessage }) {
     .trim();
   if (!text) return null;
   return (
-    <Button variant="ghost"
+    <Button
+      variant="ghost"
       type="button"
       onClick={async () => {
         const ok = await copyTextSafe(text);
@@ -1916,7 +2056,11 @@ function PlayVoiceButton({
     setState("loading");
     setProvider(null);
     try {
-      const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
+      const { blob, provider: voiceProvider } = await getVoiceClip(
+        persona,
+        text,
+        controller.signal,
+      );
       controller.signal.throwIfAborted();
       setProvider(voiceProvider);
       setState("playing");
@@ -1936,7 +2080,7 @@ function PlayVoiceButton({
     if (lastAutoPlayKeyRef.current === autoKey) return;
     lastAutoPlayKeyRef.current = autoKey;
     void play();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, message.id, text]);
 
   useEffect(() => {
@@ -1946,18 +2090,23 @@ function PlayVoiceButton({
       window.removeEventListener("war-room:voice-stop", stop);
       stop();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!text) return null;
 
   const label =
-    state === "loading" ? "Loading…" :
-    state === "playing" ? "Stop" :
-    state === "error" ? "Voice unavailable — retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+    state === "loading"
+      ? "Loading…"
+      : state === "playing"
+        ? "Stop"
+        : state === "error"
+          ? "Voice unavailable — retry"
+          : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
-    <Button variant="ghost"
+    <Button
+      variant="ghost"
       type="button"
       onClick={() => void play(true)}
       className={cn(
@@ -1985,7 +2134,9 @@ function DownloadVoiceButton({
   // Mirrors Vocal Pop: the MP3 and its private save link are ready BEFORE the
   // tap, so the tap hands the link to the phone instantly (no waiting inside
   // the tap — phones silently drop downloads that start after a network wait).
-  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">(
+    "idle",
+  );
   const readyRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const preparingRef = useRef(false);
@@ -2003,12 +2154,15 @@ function DownloadVoiceButton({
       setVisible(true);
       return;
     }
-    const io = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        setVisible(true);
-        io.disconnect();
-      }
-    }, { rootMargin: "200px" });
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -2076,7 +2230,7 @@ function DownloadVoiceButton({
       window.removeEventListener("war-room:voice-cached", onCached);
       clearInterval(refresh);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [persona, text, visible]);
 
   if (!text) return null;
@@ -2087,7 +2241,10 @@ function DownloadVoiceButton({
       downloadFromUrl(linkRef.current!.url, linkRef.current!.filename);
     } else {
       const blob = readyRef.current!;
-      downloadBlob(blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" }), fileName());
+      downloadBlob(
+        blob.type === "audio/mpeg" ? blob : new Blob([blob], { type: "audio/mpeg" }),
+        fileName(),
+      );
       void prepareLink(blob);
     }
     setState("done");
@@ -2111,13 +2268,20 @@ function DownloadVoiceButton({
   };
 
   const label =
-    state === "making" ? "Making MP3…" :
-    state === "preparing" ? "Getting MP3 ready…" :
-    state === "ready" ? "Save MP3" :
-    state === "done" ? "Downloading — save again" :
-    state === "error" ? "Voice unavailable — retry" : "Download MP3";
+    state === "making"
+      ? "Making MP3…"
+      : state === "preparing"
+        ? "Getting MP3 ready…"
+        : state === "ready"
+          ? "Save MP3"
+          : state === "done"
+            ? "Downloading — save again"
+            : state === "error"
+              ? "Voice unavailable — retry"
+              : "Download MP3";
   return (
-    <Button variant="ghost"
+    <Button
+      variant="ghost"
       ref={rootRef}
       type="button"
       onClick={onTap}
@@ -2137,9 +2301,7 @@ function DownloadVoiceButton({
 
 // Parse an assistant "Room" reply into ordered (persona, text) blocks so we
 // can hand each block to the right voice and play them back-to-back.
-function parseRoomBlocks(
-  text: string,
-): Array<{ persona: "kaleb" | "irony"; text: string }> {
+function parseRoomBlocks(text: string): Array<{ persona: "kaleb" | "irony"; text: string }> {
   const clean = text.replace(/\r/g, "");
   // Match "**Kaleb:** ..." or "Kaleb: ..." up to the next pillar header or EOF.
   // Accept nicknames and decorated headers ("🍊 **Caleb:**", "Irony (Sophie):").
@@ -2177,7 +2339,8 @@ async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
     const gapFrames = Math.round(sampleRate * 0.3);
     const frameCounts = decoded.map((buffer) => Math.ceil(buffer.duration * sampleRate));
     const totalFrames =
-      frameCounts.reduce((sum, count) => sum + count, 0) + gapFrames * Math.max(0, decoded.length - 1);
+      frameCounts.reduce((sum, count) => sum + count, 0) +
+      gapFrames * Math.max(0, decoded.length - 1);
     const channels = Array.from({ length: channelCount }, () => new Int16Array(totalFrames));
 
     let cursor = 0;
@@ -2211,8 +2374,9 @@ async function encodeRoomRecording(clips: Blob[]): Promise<Blob> {
     }
     const finalChunk = encoder.flush();
     if (finalChunk.length) encoded.push(finalChunk);
-    const parts = encoded.map((chunk) =>
-      chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer,
+    const parts = encoded.map(
+      (chunk) =>
+        chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer,
     );
     return new Blob(parts, { type: "audio/mpeg" });
   } finally {
@@ -2299,7 +2463,7 @@ function PlayRoomButton({
     if (lastAutoPlayKeyRef.current === autoKey) return;
     lastAutoPlayKeyRef.current = autoKey;
     void playAll();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPlay, message.id, blocks.length]);
 
   useEffect(() => {
@@ -2309,19 +2473,23 @@ function PlayRoomButton({
       window.removeEventListener("war-room:voice-stop", stop);
       stop();
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (blocks.length === 0) return null;
 
   const label =
-    state === "loading" ? "Loading…" :
-    state === "playing" ? `Stop (${current ?? ""})` :
-    state === "error" ? "Voice unavailable — retry Room" :
-    "▶ Play the Room";
+    state === "loading"
+      ? "Loading…"
+      : state === "playing"
+        ? `Stop (${current ?? ""})`
+        : state === "error"
+          ? "Voice unavailable — retry Room"
+          : "▶ Play the Room";
 
   return (
-    <Button variant="ghost"
+    <Button
+      variant="ghost"
       type="button"
       onClick={() => void playAll(true)}
       className="inline-flex items-center gap-1 rounded border border-foreground/40 bg-[image:var(--gradient-brand)] px-2 py-0.5 text-[10px] font-medium text-foreground opacity-100 transition-none hover:text-foreground"
@@ -2334,8 +2502,16 @@ function PlayRoomButton({
   );
 }
 
-function DownloadRoomRecordingButton({ message, allowSingle = false }: { message: UIMessage; allowSingle?: boolean }) {
-  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
+function DownloadRoomRecordingButton({
+  message,
+  allowSingle = false,
+}: {
+  message: UIMessage;
+  allowSingle?: boolean;
+}) {
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">(
+    "idle",
+  );
   const recordingRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const fullText = message.parts
@@ -2345,7 +2521,10 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
   const blocks = useMemo(() => parseRoomBlocks(fullText), [fullText]);
 
   // One-voice reply in the Room still gets its MP3 button.
-  if (blocks.length < 2) return !allowSingle ? null : <DownloadVoiceButton message={message} persona={blocks[0]?.persona ?? "irony"} />;
+  if (blocks.length < 2)
+    return !allowSingle ? null : (
+      <DownloadVoiceButton message={message} persona={blocks[0]?.persona ?? "irony"} />
+    );
 
   const linkFresh = () => !!linkRef.current && Date.now() - linkRef.current.at < 240_000;
   const prepareLink = async (recording: Blob) => {
@@ -2402,12 +2581,17 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
   };
 
   const label =
-    state === "making" ? "Preparing both voices…" :
-    state === "preparing" ? "Getting MP3 ready…" :
-    state === "ready" ? "Save MP3" :
-    state === "done" ? "Download requested — save again" :
-    state === "error" ? "MP3 unavailable — retry" :
-    "Download MP3";
+    state === "making"
+      ? "Preparing both voices…"
+      : state === "preparing"
+        ? "Getting MP3 ready…"
+        : state === "ready"
+          ? "Save MP3"
+          : state === "done"
+            ? "Download requested — save again"
+            : state === "error"
+              ? "MP3 unavailable — retry"
+              : "Download MP3";
 
   return (
     <Button
@@ -2453,7 +2637,8 @@ function AttachmentPreview({
   if (!url) {
     return (
       <span className="inline-flex items-center gap-2 rounded-md border border-border/60 bg-background/40 px-2 py-1 text-[11px] text-foreground">
-        📎 {filename ?? "attachment"} <span className="text-foreground">(kept local; reattach after refresh to play)</span>
+        📎 {filename ?? "attachment"}{" "}
+        <span className="text-foreground">(kept local; reattach after refresh to play)</span>
       </span>
     );
   }
@@ -2467,7 +2652,14 @@ function AttachmentPreview({
     );
   }
   if (type.startsWith("video/")) {
-    return <video src={url} controls preload="metadata" className="max-h-64 rounded-lg border border-border/60" />;
+    return (
+      <video
+        src={url}
+        controls
+        preload="metadata"
+        className="max-h-64 rounded-lg border border-border/60"
+      />
+    );
   }
   if (type.startsWith("audio/")) {
     return <audio src={url} controls preload="metadata" className="w-full" />;

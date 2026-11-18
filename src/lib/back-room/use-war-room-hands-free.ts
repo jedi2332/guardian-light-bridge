@@ -28,20 +28,32 @@ function recognitionConstructor(): RecognitionCtor | undefined {
 export function parseRecognizedTurn(results: ArrayLike<SpeechResult>) {
   const parts = Array.from(results);
   return {
-    text: parts.map((part) => part[0]?.transcript?.trim() ?? "").filter(Boolean).join(" "),
-    finalText: parts.filter((part) => part.isFinal).map((part) => part[0]?.transcript?.trim() ?? "").filter(Boolean).join(" "),
+    text: parts
+      .map((part) => part[0]?.transcript?.trim() ?? "")
+      .filter(Boolean)
+      .join(" "),
+    finalText: parts
+      .filter((part) => part.isFinal)
+      .map((part) => part[0]?.transcript?.trim() ?? "")
+      .filter(Boolean)
+      .join(" "),
     hasInterim: parts.some((part) => !part.isFinal),
   };
 }
 
-/** 
+/**
  * Compare recognized words with the currently spoken reply to reject
  * speaker feedback before declaring a barge-in. This is a heuristic, not
  * acoustic echo cancellation. For truly robust duplex use a realtime audio
  * transport with mic echo cancellation and streamed turn detection.
  */
 export function isLikelyPlaybackEcho(heard: string, reply: string): boolean {
-  const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean);
   const heardWords = words(heard);
   const replyWords = words(reply);
   if (!heardWords.length) return true;
@@ -72,7 +84,14 @@ export function isLikelyPlaybackEcho(heard: string, reply: string): boolean {
  * Never saves raw microphone audio or enables itself after a reload.
  */
 export function useWarRoomHandsFree({
-  enabled, messages, status, hasChatError, onSend, onCancelGeneration, onReplyStarted, speakReply,
+  enabled,
+  messages,
+  status,
+  hasChatError,
+  onSend,
+  onCancelGeneration,
+  onReplyStarted,
+  speakReply,
 }: {
   enabled: boolean;
   messages: UIMessage[];
@@ -111,7 +130,9 @@ export function useWarRoomHandsFree({
     let voiceController: AbortController | null = null;
     let cancelPending: Promise<void> | null = null;
     let speakingText = "";
-    let previousAssistantId = [...messagesRef.current].reverse().find((m) => m.role === "assistant")?.id;
+    let previousAssistantId = [...messagesRef.current]
+      .reverse()
+      .find((m) => m.role === "assistant")?.id;
 
     const clearTimers = () => {
       clearTimeout(silenceTimer);
@@ -124,7 +145,11 @@ export function useWarRoomHandsFree({
       current.onresult = null;
       current.onerror = null;
       current.onend = null;
-      try { current.stop(); } catch { /* already stopped */ }
+      try {
+        current.stop();
+      } catch {
+        /* already stopped */
+      }
     };
     const beginTurn = (spoken: string) => {
       if (!active || (mode !== "listening" && mode !== "capturing")) return;
@@ -136,7 +161,9 @@ export function useWarRoomHandsFree({
       setPhase("thinking");
       setTranscript("");
       speakingText = "";
-      previousAssistantId = [...messagesRef.current].reverse().find((m) => m.role === "assistant")?.id;
+      previousAssistantId = [...messagesRef.current]
+        .reverse()
+        .find((m) => m.role === "assistant")?.id;
       const cancel = cancelPending;
       cancelPending = null;
       // Do not submit into a still-streaming useChat request. Wait for stop()
@@ -158,7 +185,16 @@ export function useWarRoomHandsFree({
       if (!cancel) startMic();
     };
     const startMic = () => {
-      if (!active || (mode !== "listening" && mode !== "capturing" && mode !== "waiting" && mode !== "playing") || recognition || document.visibilityState === "hidden") return;
+      if (
+        !active ||
+        (mode !== "listening" &&
+          mode !== "capturing" &&
+          mode !== "waiting" &&
+          mode !== "playing") ||
+        recognition ||
+        document.visibilityState === "hidden"
+      )
+        return;
       const RecognitionType = recognitionConstructor();
       if (!RecognitionType) {
         mode = "error";
@@ -216,7 +252,10 @@ export function useWarRoomHandsFree({
       };
       next.onend = () => {
         if (recognition === next) recognition = null;
-        if (active && (mode === "listening" || mode === "capturing" || mode === "waiting" || mode === "playing")) {
+        if (
+          active &&
+          (mode === "listening" || mode === "capturing" || mode === "waiting" || mode === "playing")
+        ) {
           clearTimeout(restartTimer);
           // Let pending finalized speech commit before reopening the mic.
           restartTimer = setTimeout(startMic, silenceTimer ? 950 : 250);
@@ -237,13 +276,17 @@ export function useWarRoomHandsFree({
       if (!active || mode !== "waiting" || previousAssistantId === reply.id) return;
       mode = "playing";
       previousAssistantId = reply.id;
-      speakingText = reply.parts.filter((p) => p.type === "text").map((p) => p.text).join(" ");
+      speakingText = reply.parts
+        .filter((p) => p.type === "text")
+        .map((p) => p.text)
+        .join(" ");
       callbacksRef.current.onReplyStarted(reply.id);
       startMic(); // keep listening during TTS for real speech interruption
       const controller = new AbortController();
       voiceController = controller;
       setPhase("speaking");
-      void callbacksRef.current.speakReply(reply, controller.signal)
+      void callbacksRef.current
+        .speakReply(reply, controller.signal)
         .catch(() => {
           if (active && !controller.signal.aborted) {
             setNotice("Audio wasn't available. Reply text was saved; listening again.");
