@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
+import { useWarRoomHandsFree } from "@/lib/back-room/use-war-room-hands-free";
 import type { GuardianRun } from "@/lib/guardian-controls";
 import { playRoomAudio, primeRoomAudio } from "@/lib/back-room/room-audio";
 import {
@@ -526,6 +527,7 @@ export function WarRoom() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
+  const [handsFreeOn, setHandsFreeOn] = useState(false);
   const [speechPreferences, setSpeechPreferences] = useState(loadSpeechPreferences);
   const speechKey = `${speechPreferences.mode}:${speechPreferences.calebVoice}`;
   const changeSpeechPreferences = (next: SpeechPreferences) => {
@@ -548,7 +550,10 @@ export function WarRoom() {
     if (typeof window !== "undefined") {
       window.localStorage.setItem(VOICES_PREF_VERSION_KEY, VOICES_PREF_VERSION);
       window.localStorage.setItem(VOICES_KEY, voicesOn ? "1" : "0");
-      if (!voicesOn) stopAllVoicePlayback();
+      if (!voicesOn) {
+        stopAllVoicePlayback();
+        setHandsFreeOn(false);
+      }
     }
   }, [voicesOn]);
   useEffect(() => {
@@ -672,11 +677,11 @@ export function WarRoom() {
     // If voices are OFF, don't mark this reply "spoken" — that way the
     // moment Jed flips the toggle back on, the latest reply auto-fires
     // instead of forcing him to tap the play button under the bubble.
-    if (!voicesOn) return;
+    if (!voicesOn || handsFreeOn) return;
     if (spokenAssistantIdsRef.current.has(latestAssistantMessageId)) return;
     spokenAssistantIdsRef.current.add(latestAssistantMessageId);
     setAutoVoiceMessageId(latestAssistantMessageId);
-  }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn]);
+  }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn, handsFreeOn]);
 
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
   useEffect(() => {
@@ -761,6 +766,33 @@ export function WarRoom() {
     setLastPayload(null);
     await sendMessage({ text: textWithAttachments, files: passthroughFiles });
   };
+
+  const handsFree = useWarRoomHandsFree({
+    enabled: handsFreeOn,
+    messages,
+    status,
+    hasChatError: Boolean(error),
+    onSend: (text) => handleSubmit({ text, files: [] }),
+    onReplyStarted: (id) => {
+      spokenAssistantIdsRef.current.add(id);
+      setAutoVoiceMessageId(null);
+    },
+    speakReply: async (reply, signal) => {
+      const text = reply.parts.filter((part) => part.type === "text").map((part) => part.text).join("").trim();
+      const replyPersona = messagePersonas[reply.id] ?? personaRef.current;
+      const blocks = replyPersona === "room"
+        ? parseRoomBlocks(text)
+        : [{ persona: replyPersona, text }];
+      if (blocks.length === 0) throw new Error("No labeled room voices available");
+      const preferences = loadSpeechPreferences();
+      for (const block of blocks) {
+        signal.throwIfAborted();
+        if (!cleanVoiceText(block.text)) continue;
+        const clip = await getVoiceClip(block.persona, block.text, signal, preferences);
+        await playRoomAudio(clip.blob, signal);
+      }
+    },
+  });
 
   // Each preview/published address is its own browser storage bucket, so the
   // room can look "empty" on one URL and full on another. Export/Import moves
@@ -892,6 +924,31 @@ export function WarRoom() {
               )}
               {voicesOn ? "Voices on" : "Voices off"}
             </Button>
+            <Button variant="ghost"
+              type="button"
+              aria-pressed={handsFreeOn}
+              aria-label={handsFreeOn ? "End hands-free conversation" : "Start hands-free conversation"}
+              onClick={() => {
+                if (handsFreeOn) {
+                  setHandsFreeOn(false);
+                  stopAllVoicePlayback();
+                  return;
+                }
+                primeRoomAudio();
+                stopAllVoicePlayback();
+                setVoicesOn(true);
+                setAutoVoiceMessageId(null);
+                setHandsFreeOn(true);
+              }}
+              className={cn(
+                "inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-xs font-semibold",
+                handsFreeOn ? "border-primary bg-primary/20 text-foreground" : "border-border/70 text-foreground",
+              )}
+              title="Experimental hands-free turns using the existing branded voices"
+            >
+              {handsFreeOn ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              {handsFreeOn ? "End live talk" : "Live talk (beta)"}
+            </Button>
             <details className="relative">
               <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground">
                 <Volume2 className="h-3.5 w-3.5" />
@@ -1021,6 +1078,16 @@ export function WarRoom() {
             </Button>
           </div>
         </div>
+
+        {handsFreeOn && (
+          <div className="mx-auto max-w-4xl px-4 pb-3" role="status" aria-live="polite">
+            <div className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs text-foreground">
+              <strong>{handsFree.phase === "listening" ? "Listening" : handsFree.phase === "thinking" ? "Thinking" : handsFree.phase === "speaking" ? "Speaking" : handsFree.phase === "paused" ? "Paused" : "Microphone unavailable"}</strong>
+              {handsFree.transcript && <span> · {handsFree.transcript}</span>}
+              {handsFree.notice && <span className="block pt-1">{handsFree.notice}</span>}
+            </div>
+          </div>
+        )}
 
         {/* Persona selector */}
         <div className="mx-auto max-w-4xl overflow-x-auto px-4 pb-3">
@@ -1175,7 +1242,7 @@ export function WarRoom() {
               <PromptInputFooter>
                 <PromptInputTools>
                   <AttachButton />
-                  <VoiceInputButton />
+                  {!handsFreeOn && <VoiceInputButton />}
                 </PromptInputTools>
                 <PromptInputSubmit status={status} disabled={isLoading} />
               </PromptInputFooter>
