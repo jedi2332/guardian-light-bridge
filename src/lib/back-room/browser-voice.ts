@@ -1,7 +1,28 @@
+import { SPEECH_MODEL_KEY } from "./speech-options";
+
 // Free built-in device voice. This is an explicit, labeled choice in the Voice
 // menu, never an automatic fallback for a failed branded-voice request.
 export type VoiceEngine = "browser" | "elevenlabs";
+export type BrowserVoicePersona = "kaleb" | "irony";
+export type BrowserVoiceProfile = {
+  voiceURI: string;
+  pitch: number;
+  rate: number;
+};
+export type BrowserVoicePreferences = Record<BrowserVoicePersona, BrowserVoiceProfile>;
+export type DeviceVoiceOption = Pick<SpeechSynthesisVoice, "name" | "lang" | "voiceURI">;
+
 export const VOICE_ENGINE_KEY = "war-room:voice-engine:v1";
+export const BROWSER_VOICE_KEY = "war-room:browser-voices:v1";
+export const BRANDED_VOICE_RETURN_AT = Date.parse("2026-12-24T00:00:00-07:00");
+const BRANDED_VOICE_RETURN_KEY = "war-room:voice-auto-return:2026-12-24";
+
+// Irony's starting point is bright and conversational rather than childlike.
+// The phone still supplies the underlying voice, so this cannot clone Jessica.
+export const DEFAULT_BROWSER_VOICE_PREFERENCES: BrowserVoicePreferences = {
+  kaleb: { voiceURI: "", pitch: 0.85, rate: 1 },
+  irony: { voiceURI: "", pitch: 1.08, rate: 1.02 },
+};
 
 export function browserVoiceAvailable(): boolean {
   return (
@@ -16,13 +37,66 @@ export function isVoiceEngine(value: unknown): value is VoiceEngine {
 }
 
 // Free voice is the default wherever the device has one; paid speech is opt-in.
-export function loadVoiceEngine(): VoiceEngine {
+export function loadVoiceEngine(now = Date.now()): VoiceEngine {
   if (!browserVoiceAvailable()) return "elevenlabs";
   try {
     const saved = window.localStorage.getItem(VOICE_ENGINE_KEY);
+    const returnAlreadyHandled = window.localStorage.getItem(BRANDED_VOICE_RETURN_KEY) === "done";
+    // Jed approved this one-time paid-speech return on 2026-12-07. Merely
+    // loading the room does not synthesize audio or probe the credit balance.
+    if ((saved === null || saved === "browser") && now >= BRANDED_VOICE_RETURN_AT && !returnAlreadyHandled) {
+      window.localStorage.setItem(BRANDED_VOICE_RETURN_KEY, "done");
+      window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
+      window.localStorage.setItem(SPEECH_MODEL_KEY, "turbo");
+      return "elevenlabs";
+    }
     return isVoiceEngine(saved) ? saved : "browser";
   } catch {
     return "browser";
+  }
+}
+
+function boundedNumber(value: unknown, fallback: number, minimum: number, maximum: number): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.min(maximum, Math.max(minimum, value))
+    : fallback;
+}
+
+function browserVoiceProfile(value: unknown, fallback: BrowserVoiceProfile): BrowserVoiceProfile {
+  if (!value || typeof value !== "object") return { ...fallback };
+  const candidate = value as Record<string, unknown>;
+  return {
+    voiceURI: typeof candidate.voiceURI === "string" ? candidate.voiceURI.slice(0, 500) : "",
+    pitch: boundedNumber(candidate.pitch, fallback.pitch, 0.5, 1.5),
+    rate: boundedNumber(candidate.rate, fallback.rate, 0.5, 2),
+  };
+}
+
+export function loadBrowserVoicePreferences(): BrowserVoicePreferences {
+  const defaults = {
+    kaleb: { ...DEFAULT_BROWSER_VOICE_PREFERENCES.kaleb },
+    irony: { ...DEFAULT_BROWSER_VOICE_PREFERENCES.irony },
+  };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const saved = window.localStorage.getItem(BROWSER_VOICE_KEY);
+    if (!saved) return defaults;
+    const parsed = JSON.parse(saved) as Record<string, unknown>;
+    return {
+      kaleb: browserVoiceProfile(parsed.kaleb, defaults.kaleb),
+      irony: browserVoiceProfile(parsed.irony, defaults.irony),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveBrowserVoicePreferences(preferences: BrowserVoicePreferences): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(BROWSER_VOICE_KEY, JSON.stringify(preferences));
+  } catch {
+    // A full or blocked store must not prevent the controls from working now.
   }
 }
 
@@ -46,14 +120,26 @@ async function deviceVoices(): Promise<SpeechSynthesisVoice[]> {
   });
 }
 
-function pickVoice(voices: SpeechSynthesisVoice[], persona: "kaleb" | "irony") {
-  const american = voices.filter((v) => /^en[-_]US/i.test(v.lang));
-  const pool = american.length ? american : voices.filter((v) => /^en/i.test(v.lang));
+export async function listBrowserVoices(): Promise<DeviceVoiceOption[]> {
+  if (!browserVoiceAvailable()) return [];
+  const voices = await deviceVoices();
+  return voices.map(({ name, lang, voiceURI }) => ({ name, lang, voiceURI }));
+}
+
+function pickVoice(
+  voices: SpeechSynthesisVoice[],
+  persona: BrowserVoicePersona,
+  voiceURI: string,
+) {
+  const selected = voiceURI ? voices.find((voice) => voice.voiceURI === voiceURI) : undefined;
+  if (selected) return selected;
+  const american = voices.filter((voice) => /^en[-_]US/i.test(voice.lang));
+  const pool = american.length ? american : voices.filter((voice) => /^en/i.test(voice.lang));
   const want = persona === "irony" ? FEMALE_HINT : MALE_HINT;
   const avoid = persona === "irony" ? MALE_HINT : FEMALE_HINT;
   return (
-    pool.find((v) => want.test(v.name) && !avoid.test(v.name)) ??
-    pool.find((v) => !avoid.test(v.name)) ??
+    pool.find((voice) => want.test(voice.name) && !avoid.test(voice.name)) ??
+    pool.find((voice) => !avoid.test(voice.name)) ??
     pool[0] ??
     null
   );
@@ -76,14 +162,16 @@ export function speechChunks(text: string, limit = 220): string[] {
 }
 
 export async function speakWithBrowser(
-  persona: "kaleb" | "irony",
+  persona: BrowserVoicePersona,
   text: string,
   signal: AbortSignal,
+  preferences: BrowserVoicePreferences = loadBrowserVoicePreferences(),
 ): Promise<void> {
   if (!browserVoiceAvailable()) throw new Error("Device voice unavailable");
   signal.throwIfAborted();
   const synth = window.speechSynthesis;
-  const voice = pickVoice(await deviceVoices(), persona);
+  const profile = preferences[persona];
+  const voice = pickVoice(await deviceVoices(), persona, profile.voiceURI);
   signal.throwIfAborted();
   synth.cancel();
   for (const chunk of speechChunks(text)) {
@@ -95,9 +183,9 @@ export async function speakWithBrowser(
       } else {
         utterance.lang = "en-US";
       }
-      // Keeps the two apart even on a phone that only has one voice.
-      utterance.pitch = persona === "irony" ? 1.15 : 0.85;
-      utterance.rate = 1;
+      // Each persona keeps its own voice, pitch and pace on the free engine.
+      utterance.pitch = profile.pitch;
+      utterance.rate = profile.rate;
       const abort = () => {
         synth.cancel();
         reject(new DOMException("Aborted", "AbortError"));

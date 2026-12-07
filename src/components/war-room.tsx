@@ -23,6 +23,7 @@ import {
   type PromptInputMessage,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { FreeVoiceControls } from "@/components/free-voice-controls";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
@@ -533,8 +534,9 @@ export function WarRoom() {
   const [showPrompt, setShowPrompt] = useState(false);
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
-  const [speechPreferences, setSpeechPreferences] = useState(loadSpeechPreferences);
+  // Load the engine first: Jed's approved post-reset return also restores Turbo.
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>(loadVoiceEngine);
+  const [speechPreferences, setSpeechPreferences] = useState(loadSpeechPreferences);
   const speechKey = `${voiceEngine}:${speechPreferences.mode}:${speechPreferences.calebVoice}`;
   const changeVoiceEngine = (next: VoiceEngine) => {
     stopAllVoicePlayback();
@@ -857,7 +859,7 @@ export function WarRoom() {
         <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
       )}
       {/* Header */}
-      <header className="border-b border-border/60 bg-card/40 backdrop-blur-xl">
+      <header className="relative z-40 border-b border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-3">
             <div
@@ -907,11 +909,11 @@ export function WarRoom() {
               {voicesOn ? "Voices on" : "Voices off"}
             </Button>
             <details className="relative">
-              <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground">
+              <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-3 py-1.5 text-xs text-foreground">
                 <Volume2 className="h-3.5 w-3.5" />
                 Voice: {voiceEngine === "browser" ? "Free" : CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}
               </summary>
-              <div className="absolute left-0 z-30 mt-1 flex w-56 flex-col gap-2 rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg">
+              <div className="fixed inset-x-3 top-28 z-50 mt-1 flex max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:max-h-[75vh] sm:w-96">
                 <label className="flex flex-col gap-1">
                   <span>Speaking with</span>
                   <select
@@ -920,49 +922,64 @@ export function WarRoom() {
                     onChange={(event) =>
                       changeVoiceEngine(isVoiceEngine(event.target.value) ? event.target.value : "browser")
                     }
-                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
+                    className="min-h-12 rounded border border-border bg-background px-2 text-foreground"
                   >
                     <option value="browser">Free phone voice (no credits)</option>
                     <option value="elevenlabs">ElevenLabs (uses credits)</option>
                   </select>
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span>Caleb voice</span>
-                  <select
-                    aria-label="Caleb voice"
-                    value={speechPreferences.calebVoice}
-                    onChange={(event) =>
-                      changeSpeechPreferences({
-                        ...speechPreferences,
-                        calebVoice: isCalebVoice(event.target.value) ? event.target.value : "chris",
-                      })
-                    }
-                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
-                  >
-                    {Object.entries(CALEB_VOICE_OPTIONS).map(([value, option]) => (
-                      <option key={value} value={value}>{option.label}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="flex flex-col gap-1">
-                  <span>Quality</span>
-                  <select
-                    aria-label="Speech model"
-                    value={speechPreferences.mode}
-                    onChange={(event) =>
-                      changeSpeechPreferences({
-                        ...speechPreferences,
-                        mode: isSpeechMode(event.target.value) ? event.target.value : "turbo",
-                      })
-                    }
-                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
-                  >
-                    <option value="original">Eleven v4 (best)</option>
-                    <option value="turbo">v4 Turbo (half price)</option>
-                    <option value="forge">Fantasy Forge (v4 Turbo)</option>
-                  </select>
-                </label>
-                <span>Sophie stays Jessica · bright American</span>
+                {voiceEngine === "browser" ? (
+                  <FreeVoiceControls
+                    onChange={() => {
+                      stopAllVoicePlayback();
+                      setAutoVoiceMessageId(null);
+                    }}
+                    onUseBranded={() => {
+                      changeSpeechPreferences({ ...speechPreferences, mode: "turbo" });
+                      changeVoiceEngine("elevenlabs");
+                    }}
+                  />
+                ) : (
+                  <>
+                    <label className="flex flex-col gap-1">
+                      <span>Caleb voice</span>
+                      <select
+                        aria-label="Caleb voice"
+                        value={speechPreferences.calebVoice}
+                        onChange={(event) =>
+                          changeSpeechPreferences({
+                            ...speechPreferences,
+                            calebVoice: isCalebVoice(event.target.value) ? event.target.value : "chris",
+                          })
+                        }
+                        className="min-h-12 rounded border border-border bg-background px-2 text-foreground"
+                      >
+                        {Object.entries(CALEB_VOICE_OPTIONS).map(([value, option]) => (
+                          <option key={value} value={value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span>Quality</span>
+                      <select
+                        aria-label="Speech model"
+                        value={speechPreferences.mode}
+                        onChange={(event) =>
+                          changeSpeechPreferences({
+                            ...speechPreferences,
+                            mode: isSpeechMode(event.target.value) ? event.target.value : "turbo",
+                          })
+                        }
+                        className="min-h-12 rounded border border-border bg-background px-2 text-foreground"
+                      >
+                        <option value="original">Eleven v4 (best)</option>
+                        <option value="turbo">v4 Turbo (half price)</option>
+                        <option value="forge">Fantasy Forge (v4 Turbo)</option>
+                      </select>
+                    </label>
+                    <span>Sophie stays Jessica · bright American</span>
+                  </>
+                )}
               </div>
             </details>
             <Button variant="ghost"
@@ -1180,7 +1197,7 @@ export function WarRoom() {
       </Conversation>
 
       {/* Composer */}
-      <div className="border-t border-border/60 bg-card/40 backdrop-blur-xl">
+      <div className="relative z-0 border-t border-border/60 bg-card/40 backdrop-blur-xl">
         <div className="mx-auto w-full max-w-4xl px-3 py-3 sm:px-4">
           <PromptInputProvider initialInput={initialDraftRef.current}>
             <DraftPersistence />
