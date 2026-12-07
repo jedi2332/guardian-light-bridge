@@ -236,7 +236,7 @@ describe("branded synthesis only", () => {
     expect(fetchMock.mock.calls[0][0]).toContain(lock.voiceId);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
       text: "Hello",
-      model_id: "eleven_v4",
+      model_id: "eleven_v4_turbo",
       voice_settings: {
         stability: lock.voice_settings.stability,
         similarity_boost: lock.voice_settings.similarity_boost,

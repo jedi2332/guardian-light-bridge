@@ -41,6 +41,13 @@ import {
   voiceCachePrefix,
   type SpeechPreferences,
 } from "@/lib/back-room/speech-options";
+import {
+  VOICE_ENGINE_KEY,
+  isVoiceEngine,
+  loadVoiceEngine,
+  speakWithBrowser,
+  type VoiceEngine,
+} from "@/lib/back-room/browser-voice";
 
 type PersonaKey = "room" | "kaleb" | "irony";
 
@@ -527,7 +534,14 @@ export function WarRoom() {
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   const [speechPreferences, setSpeechPreferences] = useState(loadSpeechPreferences);
-  const speechKey = `${speechPreferences.mode}:${speechPreferences.calebVoice}`;
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>(loadVoiceEngine);
+  const speechKey = `${voiceEngine}:${speechPreferences.mode}:${speechPreferences.calebVoice}`;
+  const changeVoiceEngine = (next: VoiceEngine) => {
+    stopAllVoicePlayback();
+    setAutoVoiceMessageId(null);
+    window.localStorage.setItem(VOICE_ENGINE_KEY, next);
+    setVoiceEngine(next);
+  };
   const changeSpeechPreferences = (next: SpeechPreferences) => {
     stopAllVoicePlayback();
     setAutoVoiceMessageId(null);
@@ -895,9 +909,23 @@ export function WarRoom() {
             <details className="relative">
               <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground">
                 <Volume2 className="h-3.5 w-3.5" />
-                Voice: {CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}
+                Voice: {voiceEngine === "browser" ? "Free" : CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}
               </summary>
               <div className="absolute left-0 z-30 mt-1 flex w-56 flex-col gap-2 rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg">
+                <label className="flex flex-col gap-1">
+                  <span>Speaking with</span>
+                  <select
+                    aria-label="Voice engine"
+                    value={voiceEngine}
+                    onChange={(event) =>
+                      changeVoiceEngine(isVoiceEngine(event.target.value) ? event.target.value : "browser")
+                    }
+                    className="min-h-9 rounded border border-border bg-background px-1 text-foreground"
+                  >
+                    <option value="browser">Free phone voice (no credits)</option>
+                    <option value="elevenlabs">ElevenLabs (uses credits)</option>
+                  </select>
+                </label>
                 <label className="flex flex-col gap-1">
                   <span>Caleb voice</span>
                   <select
@@ -1815,6 +1843,12 @@ function PlayVoiceButton({
     setState("loading");
     setProvider(null);
     try {
+      if (loadVoiceEngine() === "browser") {
+        setState("playing");
+        await speakWithBrowser(persona, cleanVoiceText(text), controller.signal);
+        if (!controller.signal.aborted) setState("idle");
+        return;
+      }
       const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
       controller.signal.throwIfAborted();
       setProvider(voiceProvider);
@@ -2165,6 +2199,17 @@ function PlayRoomButton({
 
     setState("loading");
     try {
+      if (loadVoiceEngine() === "browser") {
+        for (const block of blocks) {
+          signal.throwIfAborted();
+          setCurrent(block.persona);
+          setState("playing");
+          await speakWithBrowser(block.persona, cleanVoiceText(block.text), signal);
+        }
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
       let nextClip: Promise<CachedVoiceClip> | null = null;
       for (let i = 0; i < blocks.length; i++) {
         const block = blocks[i];
@@ -2313,7 +2358,7 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
       variant="ghost"
       type="button"
       onClick={onTap}
-      className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-foreground shadow-sm transition-colors hover:bg-voice-surface hover:text-foreground"
+      className="inline-flex min-h-12 items-center gap-1 rounded border border-primary/40 bg-voice-surface px-3 py-2 text-xs font-bold text-persona-irony shadow-sm transition-colors hover:bg-voice-surface hover:text-persona-irony"
       aria-label="Download room MP3"
       title="Creates one real MP3 with Kaleb and Irony's parts in order; stays available while the room plays."
     >

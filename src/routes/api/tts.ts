@@ -100,7 +100,8 @@ export const Route = createFileRoute("/api/tts")({
             });
           }
           const preferences: SpeechPreferences = {
-            mode: isSpeechMode(mode) ? mode : "original",
+            // A request without a mode gets the half-price tier, never the full-price one.
+            mode: isSpeechMode(mode) ? mode : "turbo",
             calebVoice: isCalebVoice(calebVoice) ? calebVoice : "chris",
           };
           const clean = cleanForTTS(text);

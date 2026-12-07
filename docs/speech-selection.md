@@ -1,5 +1,7 @@
 # War Room speech selection
 
+- **Speaking with → Free phone voice (no credits)** uses the device's built-in speech and sends nothing to ElevenLabs. It is the default where the device has a voice, is stored under `war-room:voice-engine:v1`, and is never used as a fallback when ElevenLabs is selected and fails. Device voices vary by phone and are not Chris or Jessica. A request without a mode now resolves to v4 Turbo, and a saved pre-v4 `original` selection is moved to Turbo once (2026-12-07).
+
 - **Speech model → v4 Turbo (half price)** selects ElevenLabs `eleven_v4_turbo`: the current expressive, real-time v4 model and the browser default. ElevenLabs lists its API price at $0.04 per 1,000 characters, half the $0.08 rate for full v4 and Multilingual v2. Actual account charges still depend on the provider plan and voice terms.
 - **Speech model → Eleven v4 (best)** selects `eleven_v4`, the highest-quality v4 variant. Both choices play at 1×. The existing `war-room:voice-model:v1` preference values (`turbo` and `original`) remain unchanged, so a saved selection still works. The old `war-room:voice-speed:v1` value is left intact but does not change playback speed.
 - Both v4 variants support only Stability and Similarity voice controls. Requests preserve each selected voice's Stability and Similarity values but omit the v2-only Style, Speed and Speaker Boost fields.

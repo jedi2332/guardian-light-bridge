@@ -20,6 +20,7 @@ export function isCalebVoice(value: unknown): value is CalebVoice {
 export type SpeechPreferences = { mode: SpeechMode; calebVoice: CalebVoice };
 export const SPEECH_MODEL_KEY = "war-room:voice-model:v1";
 export const CALEB_VOICE_KEY = "war-room:caleb-voice:v1";
+const SPEECH_COST_RESET_KEY = "war-room:voice-cost-reset:2026-12-07";
 
 // Keep the existing browser preference values, but move both choices to the
 // current v4 family. v4 Turbo is the expressive real-time, half-price tier.
@@ -58,7 +59,16 @@ function savedCalebVoice(): CalebVoice {
 
 export function loadSpeechPreferences(): SpeechPreferences {
   try {
-    const mode = typeof window === "undefined" ? null : window.localStorage.getItem(SPEECH_MODEL_KEY);
+    let mode = typeof window === "undefined" ? null : window.localStorage.getItem(SPEECH_MODEL_KEY);
+    // One-time: a pre-v4 "original" selection silently became the full-price v4
+    // tier. Move it to the half-price tier once; re-picking "best" then sticks.
+    if (typeof window !== "undefined" && !window.localStorage.getItem(SPEECH_COST_RESET_KEY)) {
+      window.localStorage.setItem(SPEECH_COST_RESET_KEY, "1");
+      if (mode === "original") {
+        mode = "turbo";
+        window.localStorage.setItem(SPEECH_MODEL_KEY, mode);
+      }
+    }
     return {
       mode: isSpeechMode(mode) ? mode : "turbo",
       calebVoice: savedCalebVoice(),
