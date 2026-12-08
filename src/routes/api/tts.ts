@@ -113,12 +113,16 @@ export const Route = createFileRoute("/api/tts")({
           }
           const el = await tryElevenLabs(persona, clean, request.signal, preferences);
           if ("response" in el) return el.response;
-          return new Response(
-            "Branded voice unavailable. Your text is unchanged; no substitute voice was generated.",
+          // Voice availability is an expected playback state, not a server crash.
+          // A normal response keeps the preview from replacing the room with its
+          // generic 503 page; the explicit header prevents audio caching/playback.
+          return Response.json(
             {
-              status: 503,
+              available: false,
+              message: "Branded voice unavailable. Your text is unchanged; no substitute voice was generated.",
+            },
+            {
               headers: {
-                "Content-Type": "text/plain; charset=utf-8",
                 "Cache-Control": "no-store",
                 "X-Voice-Provider": "elevenlabs",
                 "X-Voice-Available": "false",

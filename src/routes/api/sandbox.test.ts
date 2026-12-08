@@ -202,7 +202,7 @@ describe("branded synthesis only", () => {
     const response = await tts.POST(
       post("/api/tts", { persona: "irony", text: "speech-private-secret" }),
     );
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(200);
     expect(JSON.stringify(log.mock.calls)).not.toContain("speech-private-secret");
     expect(await response.text()).not.toContain("speech-private-secret");
   });
@@ -252,7 +252,7 @@ describe("branded synthesis only", () => {
       const fetchMock = vi.fn().mockResolvedValue(new Response("provider failed", { status }));
       vi.stubGlobal("fetch", fetchMock);
       const response = await tts.POST(post("/api/tts", { persona: "irony", text: "Keep my text" }));
-      expect(response.status).toBe(503);
+      expect(response.status).toBe(200);
       expect(response.headers.get("X-Voice-Available")).toBe("false");
       expect(response.headers.get("Cache-Control")).toBe("no-store");
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -264,7 +264,7 @@ describe("branded synthesis only", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     expect((await tts.POST(post("/api/tts", { persona: "kaleb", text: "Hello" }))).status).toBe(
-      503,
+      200,
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -318,7 +318,7 @@ describe("explicit voice and model selection", () => {
     const response = await tts.POST(
       post("/api/tts", { persona: "kaleb", text: "Hello", mode: "turbo", calebVoice: "riley" }),
     );
-    expect(response.status).toBe(503);
+    expect(response.status).toBe(200);
     expect(mock).toHaveBeenCalledTimes(1);
   });
 });

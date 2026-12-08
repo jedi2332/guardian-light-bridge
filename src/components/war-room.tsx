@@ -305,6 +305,9 @@ async function getVoiceClip(
     signal,
   })
     .then(async (res) => {
+      if (res.headers.get("X-Voice-Available") === "false") {
+        throw new Error("Branded voice unavailable; no substitute voice will play.");
+      }
       if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`));
       const blob = await res.blob();
       if (!(await isPlayableVoiceBlob(blob))) throw new Error("No playable voice audio returned");

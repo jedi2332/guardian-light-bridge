@@ -227,7 +227,12 @@ describe("room preservation", () => {
         },
       ]),
     );
-    vi.mocked(fetch).mockResolvedValue(new Response("Branded voice unavailable", { status: 503 }));
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json(
+        { available: false, message: "Branded voice unavailable" },
+        { headers: { "X-Voice-Available": "false", "Cache-Control": "no-store" } },
+      ),
+    );
     render(<WarRoom />);
     fireEvent.click(screen.getByRole("button", { name: "Hear Irony" }));
     await screen.findByRole("button", { name: "Voice unavailable — retry" });
