@@ -14,6 +14,7 @@
 
 - Keep this project an unpublished Lovable-workspace sandbox; every chat, speech and prompt-inspection endpoint needs verified per-user authorization before any deployment, because the preview boundary is not endpoint owner authentication.
 - Keep frozen persona snapshots and expected hashes untouched; shared task context must not replace the established persona behavior, because hashes alone cannot detect wrapper-induced drift.
+- Export active base persona prompts directly from the frozen snapshots and retain their original integrity hashes; calibration suffixes silently change the persona despite a passing updated lock.
 - Deliver exact send inspection as transient response data held only in requesting-browser React state, because process-global payloads leak one conversation to other requests.
 - Preserve existing localStorage/IndexedDB names, historical labels and cached clips; reject new Vee speech requests and never synthesize a substitute branded voice, because old material must remain recoverable without new persona drift.
 - Reconcile chat snapshots by message ID without dropping unique messages, retain fuller reply/file parts, and serialize IndexedDB writes; equal counts or final IDs do not establish equivalent history.

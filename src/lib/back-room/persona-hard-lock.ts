@@ -1,6 +1,5 @@
-// Runtime integrity check for the currently approved persona versions.
-// Intentional prompt changes update the matching hash; unintended drift still
-// fails closed before a request reaches the AI gateway.
+// Runtime integrity check for the exact frozen persona snapshots.
+// Preserve these original hashes; drift fails closed before reaching the gateway.
 //
 // The approved models remain google/gemini-3-flash-preview for both personas.
 
@@ -8,7 +7,7 @@ export const LOCKED_IRONY_MODEL = "google/gemini-3-flash-preview" as const;
 export const LOCKED_KALEB_MODEL = "google/gemini-3-flash-preview" as const;
 
 export const LOCKED_IRONY_PROMPT_HASH =
-  "16423c21711c018af6c9480892a5e3e270f32791aa69fbaf969bd311c037be9d";
+  "cdebbe5452f4d35fb0780f1f8bbc8e288334a68a4b55b6fbfac5425844272409";
 export const LOCKED_KALEB_PROMPT_HASH =
   "1d39bed89e17019ef447d9eb9131b656dbb674f9bda2a4b1541d1f57a8a8d100";
 
