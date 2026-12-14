@@ -171,6 +171,9 @@ export function speechChunks(text: string, limit = 220): string[] {
   return chunks;
 }
 
+export const DEVICE_VOICE_SILENT = "Device voice silent";
+export const SILENT_VOICE_TIMEOUT_MS = 4000;
+
 export async function speakWithBrowser(
   persona: BrowserVoicePersona,
   text: string,
@@ -199,16 +202,32 @@ export async function speakWithBrowser(
       // Each persona keeps its own voice, pitch and pace on the free engine.
       utterance.pitch = profile.pitch;
       utterance.rate = profile.rate;
+      let started = false;
+      // Some screens (in-app previews) expose the speech API but never speak.
+      // Report that instead of showing "Stop" forever over silence.
+      const watchdog = setTimeout(() => {
+        if (started || synth.speaking) return;
+        signal.removeEventListener("abort", abort);
+        synth.cancel();
+        reject(new Error(DEVICE_VOICE_SILENT));
+      }, SILENT_VOICE_TIMEOUT_MS);
       const abort = () => {
+        clearTimeout(watchdog);
         synth.cancel();
         reject(new DOMException("Aborted", "AbortError"));
       };
       signal.addEventListener("abort", abort, { once: true });
+      utterance.onstart = () => {
+        started = true;
+        clearTimeout(watchdog);
+      };
       utterance.onend = () => {
+        clearTimeout(watchdog);
         signal.removeEventListener("abort", abort);
         resolve();
       };
       utterance.onerror = (event) => {
+        clearTimeout(watchdog);
         signal.removeEventListener("abort", abort);
         if (event.error === "interrupted" || event.error === "canceled") {
           reject(new DOMException("Aborted", "AbortError"));

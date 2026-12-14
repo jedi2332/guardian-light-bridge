@@ -9,6 +9,8 @@ import {
   loadVoiceEngine,
   saveBrowserVoicePreferences,
   speakWithBrowser,
+  DEVICE_VOICE_SILENT,
+  SILENT_VOICE_TIMEOUT_MS,
   speechChunks,
   type BrowserVoicePreferences,
 } from "./browser-voice";
@@ -142,5 +144,41 @@ describe("free voice and speech cost rules", () => {
       pitch: 1.12,
       rate: 1.08,
     }]);
+  });
+  it("reports a screen whose speech engine never speaks instead of hanging", async () => {
+    vi.useFakeTimers();
+    try {
+      class MockUtterance {
+        text: string;
+        voice: SpeechSynthesisVoice | null = null;
+        lang = "";
+        pitch = 1;
+        rate = 1;
+        onstart: (() => void) | null = null;
+        onend: (() => void) | null = null;
+        onerror: ((event: { error: string }) => void) | null = null;
+        constructor(text: string) {
+          this.text = text;
+        }
+      }
+      const cancel = vi.fn();
+      vi.stubGlobal("SpeechSynthesisUtterance", MockUtterance);
+      vi.stubGlobal("speechSynthesis", {
+        getVoices: () => [{ name: "Any", lang: "en-US", voiceURI: "any" }],
+        addEventListener: vi.fn(),
+        cancel,
+        speak: vi.fn(),
+        speaking: false,
+        pending: false,
+      });
+      const result = speakWithBrowser("irony", "Hello.", new AbortController().signal).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(SILENT_VOICE_TIMEOUT_MS + 10);
+      const error = await result;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(DEVICE_VOICE_SILENT);
+      expect(cancel).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

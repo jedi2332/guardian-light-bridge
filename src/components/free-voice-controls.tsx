@@ -103,7 +103,7 @@ export function FreeVoiceControls({
       await speakWithBrowser(persona, sample, controller.signal, preferences);
     } catch (error) {
       if (!controller.signal.aborted) {
-        setPreviewError(error instanceof Error && error.name !== "AbortError" ? "That phone voice could not play. Try another voice." : "");
+        setPreviewError(error instanceof Error && error.name !== "AbortError" ? "This screen stayed silent. The free voice needs the room opened in Chrome; nothing was charged." : "");
       }
     } finally {
       if (previewAbortRef.current === controller) {

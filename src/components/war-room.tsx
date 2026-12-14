@@ -1907,7 +1907,7 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "error" ? "Voice unavailable — retry" : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — open the room in Chrome" : "Voice unavailable — retry") : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
     <Button variant="ghost"
@@ -2281,7 +2281,7 @@ function PlayRoomButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
-    state === "error" ? "Voice unavailable — retry Room" :
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — open the room in Chrome" : "Voice unavailable — retry Room") :
     "▶ Play the Room";
 
   return (
