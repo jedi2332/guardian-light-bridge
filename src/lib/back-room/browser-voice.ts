@@ -231,6 +231,9 @@ export async function speakWithBrowser(
         signal.removeEventListener("abort", abort);
         if (event.error === "interrupted" || event.error === "canceled") {
           reject(new DOMException("Aborted", "AbortError"));
+        } else if (event.error === "not-allowed") {
+          // The phone wants a tap first; the Hear button stays ready for one.
+          reject(new DOMException("Tap needed", "NotAllowedError"));
         } else {
           reject(new Error("Device voice failed"));
         }
