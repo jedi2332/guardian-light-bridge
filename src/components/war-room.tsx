@@ -914,7 +914,7 @@ export function WarRoom() {
             <details className="relative">
               <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-3 py-1.5 text-xs text-foreground">
                 <Volume2 className="h-3.5 w-3.5" />
-                Voice: {voiceEngine === "browser" ? "Free" : CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}
+                Voice: {voiceEngine === "browser" ? "Free" : `Paid · ${CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}`}
               </summary>
               <div className="fixed inset-x-3 top-28 z-50 mt-1 flex max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:max-h-[75vh] sm:w-96">
                 <label className="flex flex-col gap-1">

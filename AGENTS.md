@@ -27,3 +27,4 @@
 - Use no-store for every chat and speech response, including validation and error responses; keep caches only in the existing browser-profile audio vault, because shared HTTP caches must not retain sensitive responses.
 - Lovable, AI and TTS operational retention cannot be disabled or guaranteed absent through these app edits; preserve required provider calls, safeguards and edit history, because app-side privacy controls do not control platform/provider records.
 - Device speech is a separate, user-selected engine stored under its own preference key and never an error fallback for branded synthesis; a speech request without a mode resolves to the lower-cost tier, because paid synthesis must always be an explicit choice.
+- Resolve the voice engine to paid speech only from an explicit saved pick or the approved dated return, never from a missing device voice, because a silent paid default spent credits unnoticed.

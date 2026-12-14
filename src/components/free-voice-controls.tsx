@@ -3,6 +3,7 @@ import { RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DEFAULT_BROWSER_VOICE_PREFERENCES,
+  browserVoiceAvailable,
   listBrowserVoices,
   loadBrowserVoicePreferences,
   saveBrowserVoicePreferences,
@@ -47,6 +48,7 @@ export function FreeVoiceControls({
 }) {
   const [preferences, setPreferences] = useState(loadBrowserVoicePreferences);
   const [voices, setVoices] = useState<DeviceVoiceOption[]>([]);
+  const [voicesChecked, setVoicesChecked] = useState(false);
   const [previewing, setPreviewing] = useState<BrowserVoicePersona | null>(null);
   const [previewError, setPreviewError] = useState("");
   const previewAbortRef = useRef<AbortController | null>(null);
@@ -54,8 +56,10 @@ export function FreeVoiceControls({
 
   useEffect(() => {
     let active = true;
-    void listBrowserVoices().then((available) => {
-      if (active) setVoices(available);
+    void listBrowserVoices().catch(() => []).then((available) => {
+      if (!active) return;
+      setVoices(available);
+      setVoicesChecked(true);
     });
     return () => {
       active = false;
@@ -209,6 +213,13 @@ export function FreeVoiceControls({
           Sophie-sister is now Irony’s starting sound. Your phone supplies the voice, so it cannot be identical to Jessica; choose a voice and tune it here.
         </p>
       </div>
+      <p role="status" className="rounded-md border border-border bg-card p-3 font-semibold text-foreground">
+        {!browserVoiceAvailable() || (voicesChecked && !voices.length)
+          ? "This screen has no built-in voice, so nothing will play and no credits are used. Open the room's link in Chrome to hear the free voices."
+          : voices.length
+            ? `${voices.length} free phone voices found.`
+            : "Looking for your phone's voices…"}
+      </p>
       {renderTuner("irony")}
       {renderTuner("kaleb")}
       {previewError && <p role="alert" className="text-foreground">{previewError}</p>}

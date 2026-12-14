@@ -36,9 +36,16 @@ function stubDeviceVoice(speak = vi.fn()) {
 }
 
 describe("free voice and speech cost rules", () => {
-  it("keeps paid speech when the device has no built-in voice", () => {
+  it("never picks paid speech for a device with no built-in voice", () => {
     expect("speechSynthesis" in window).toBe(false);
-    expect(loadVoiceEngine()).toBe("elevenlabs");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
+  });
+
+  it("moves a phone stuck on paid speech back to Free once, then respects a paid pick", () => {
+    window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
+    window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("elevenlabs");
   });
 
   it("moves a saved full-price selection to the half-price tier once", () => {

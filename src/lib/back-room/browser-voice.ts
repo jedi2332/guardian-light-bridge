@@ -36,10 +36,20 @@ export function isVoiceEngine(value: unknown): value is VoiceEngine {
   return value === "browser" || value === "elevenlabs";
 }
 
-// Free voice is the default wherever the device has one; paid speech is opt-in.
+// Jed asked on 2026-12-14 for the free voice to actually take over: this phone
+// had stayed on paid speech. One-time move back to Free; a later pick sticks.
+const FREE_VOICE_RESET_KEY = "war-room:voice-free-reset:2026-12-14";
+
+// Free is the default everywhere. Paid speech is never chosen for Jed: a device
+// without a built-in voice stays silent on Free and says so, rather than
+// quietly spending credits.
 export function loadVoiceEngine(now = Date.now()): VoiceEngine {
-  if (!browserVoiceAvailable()) return "elevenlabs";
+  if (typeof window === "undefined") return "browser";
   try {
+    if (window.localStorage.getItem(FREE_VOICE_RESET_KEY) !== "done") {
+      window.localStorage.setItem(FREE_VOICE_RESET_KEY, "done");
+      if (now < BRANDED_VOICE_RETURN_AT) window.localStorage.setItem(VOICE_ENGINE_KEY, "browser");
+    }
     const saved = window.localStorage.getItem(VOICE_ENGINE_KEY);
     const returnAlreadyHandled = window.localStorage.getItem(BRANDED_VOICE_RETURN_KEY) === "done";
     // Jed approved this one-time paid-speech return on 2026-12-07. Merely
@@ -173,7 +183,10 @@ export async function speakWithBrowser(
   const profile = preferences[persona];
   const voice = pickVoice(await deviceVoices(), persona, profile.voiceURI);
   signal.throwIfAborted();
-  synth.cancel();
+  // Android drops the next line when cancel() runs with nothing playing, and
+  // can sit paused after the screen locks.
+  if (synth.speaking || synth.pending) synth.cancel();
+  synth.resume?.();
   for (const chunk of speechChunks(text)) {
     await new Promise<void>((resolve, reject) => {
       const utterance = new SpeechSynthesisUtterance(chunk);
