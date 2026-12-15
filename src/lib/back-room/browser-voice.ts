@@ -2,7 +2,8 @@ import { SPEECH_MODEL_KEY } from "./speech-options";
 
 // Free built-in device voice. This is an explicit, labeled choice in the Voice
 // menu, never an automatic fallback for a failed branded-voice request.
-export type VoiceEngine = "browser" | "elevenlabs";
+// "lovable" is Lovable AI speech: paid with Lovable credits, only when picked.
+export type VoiceEngine = "browser" | "elevenlabs" | "lovable";
 export type BrowserVoicePersona = "kaleb" | "irony";
 export type BrowserVoiceProfile = {
   voiceURI: string;
@@ -33,7 +34,7 @@ export function browserVoiceAvailable(): boolean {
 }
 
 export function isVoiceEngine(value: unknown): value is VoiceEngine {
-  return value === "browser" || value === "elevenlabs";
+  return value === "browser" || value === "elevenlabs" || value === "lovable";
 }
 
 // Jed asked on 2026-12-14 for the free voice to actually take over: this phone

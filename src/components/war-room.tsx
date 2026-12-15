@@ -24,6 +24,7 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { FreeVoiceControls } from "@/components/free-voice-controls";
+import { AI_VOICE_PROVIDER, aiVoiceCachePrefix } from "@/lib/back-room/ai-voice";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
@@ -324,6 +325,55 @@ async function getVoiceClip(
 
   voiceClipRequests.set(key, { promise: request, signal });
   return request;
+}
+
+// Lovable AI voice. The request is not tied to the Stop button: a clip that was
+// started is finished and saved, so it is never made (and billed) twice.
+async function getAiVoiceClip(
+  persona: "kaleb" | "irony",
+  text: string,
+  signal?: AbortSignal,
+): Promise<CachedVoiceClip> {
+  signal?.throwIfAborted();
+  const clean = cleanVoiceText(text);
+  if (!clean) throw new Error("No speakable text");
+  const key = `${aiVoiceCachePrefix(persona)}:${await sha256Hex(clean)}`;
+  const cached = await readCachedVoiceClip(key);
+  signal?.throwIfAborted();
+  if (cached?.provider === AI_VOICE_PROVIDER) return cached;
+  let pending = voiceClipRequests.get(key)?.promise;
+  if (!pending) {
+    const request: Promise<CachedVoiceClip> = fetch("/api/ai-voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ persona, text: clean }),
+    })
+      .then(async (res) => {
+        if (!res.ok || res.headers.get("X-Voice-Available") === "false") {
+          throw new Error("Lovable AI voice unavailable");
+        }
+        const blob = await res.blob();
+        if (!(await isPlayableVoiceBlob(blob))) throw new Error("No playable voice audio returned");
+        const clip = {
+          blob: blob.type.includes("audio") ? blob : new Blob([blob], { type: "audio/wav" }),
+          provider: AI_VOICE_PROVIDER,
+        };
+        await writeCachedVoiceClip(key, clip);
+        return clip;
+      })
+      .finally(() => {
+        if (voiceClipRequests.get(key)?.promise === request) voiceClipRequests.delete(key);
+      });
+    voiceClipRequests.set(key, { promise: request });
+    pending = request;
+  }
+  if (!signal) return pending;
+  const shared = pending;
+  return new Promise<CachedVoiceClip>((resolve, reject) => {
+    const abort = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
 }
 
 async function isPlayableVoiceBlob(blob: Blob): Promise<boolean> {
@@ -914,7 +964,7 @@ export function WarRoom() {
             <details className="relative">
               <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-3 py-1.5 text-xs text-foreground">
                 <Volume2 className="h-3.5 w-3.5" />
-                Voice: {voiceEngine === "browser" ? "Free" : `Paid · ${CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}`}
+                Voice: {voiceEngine === "browser" ? "Free" : voiceEngine === "lovable" ? "Lovable AI" : `Paid · ${CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}`}
               </summary>
               <div className="fixed inset-x-3 top-28 z-50 mt-1 flex max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:max-h-[75vh] sm:w-96">
                 <label className="flex flex-col gap-1">
@@ -928,6 +978,7 @@ export function WarRoom() {
                     className="min-h-12 rounded border border-border bg-background px-2 text-foreground"
                   >
                     <option value="browser">Free phone voice (no credits)</option>
+                    <option value="lovable">Lovable AI voice (uses Lovable credits)</option>
                     <option value="elevenlabs">ElevenLabs (uses credits)</option>
                   </select>
                 </label>
@@ -941,7 +992,15 @@ export function WarRoom() {
                       changeSpeechPreferences({ ...speechPreferences, mode: "turbo" });
                       changeVoiceEngine("elevenlabs");
                     }}
+                    onUseLovable={() => changeVoiceEngine("lovable")}
                   />
+                ) : voiceEngine === "lovable" ? (
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
+                    <p className="font-semibold text-foreground">Lovable AI voice · uses Lovable credits</p>
+                    <p className="leading-relaxed text-foreground">
+                      Speaks on every screen, including this one. Each reply it voices uses a small amount of Lovable credits, and no ElevenLabs credits. These are stand-in voices, not Sophie or Caleb. Turn Voices off to stop spending.
+                    </p>
+                  </div>
                 ) : (
                   <>
                     <label className="flex flex-col gap-1">
@@ -1863,13 +1922,16 @@ function PlayVoiceButton({
     setState("loading");
     setProvider(null);
     try {
-      if (loadVoiceEngine() === "browser") {
+      const engine = loadVoiceEngine();
+      if (engine === "browser") {
         setState("playing");
         await speakWithBrowser(persona, cleanVoiceText(text), controller.signal);
         if (!controller.signal.aborted) setState("idle");
         return;
       }
-      const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
+      const { blob, provider: voiceProvider } = engine === "lovable"
+        ? await getAiVoiceClip(persona, text, controller.signal)
+        : await getVoiceClip(persona, text, controller.signal);
       controller.signal.throwIfAborted();
       setProvider(voiceProvider);
       setState("playing");
@@ -2214,12 +2276,15 @@ function PlayRoomButton({
     abortControllerRef.current = controller;
     const { signal } = controller;
     const preferences = loadSpeechPreferences();
+    const engine = loadVoiceEngine();
     const fetchClip = (block: (typeof blocks)[number]) =>
-      getVoiceClip(block.persona, block.text, signal, preferences);
+      engine === "lovable"
+        ? getAiVoiceClip(block.persona, block.text, signal)
+        : getVoiceClip(block.persona, block.text, signal, preferences);
 
     setState("loading");
     try {
-      if (loadVoiceEngine() === "browser") {
+      if (engine === "browser") {
         for (const block of blocks) {
           signal.throwIfAborted();
           setCurrent(block.persona);

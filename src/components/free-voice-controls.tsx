@@ -42,9 +42,11 @@ function voiceSort(a: DeviceVoiceOption, b: DeviceVoiceOption): number {
 export function FreeVoiceControls({
   onChange,
   onUseBranded,
+  onUseLovable,
 }: {
   onChange: () => void;
   onUseBranded: () => void;
+  onUseLovable: () => void;
 }) {
   const [preferences, setPreferences] = useState(loadBrowserVoicePreferences);
   const [voices, setVoices] = useState<DeviceVoiceOption[]>([]);
@@ -220,6 +222,11 @@ export function FreeVoiceControls({
             ? `${voices.length} free phone voices found.`
             : "Looking for your phone's voices…"}
       </p>
+      {voicesChecked && !voices.length && (
+        <Button type="button" variant="outline" className="min-h-12 w-full text-foreground" onClick={onUseLovable}>
+          Use Lovable AI voice here (uses Lovable credits)
+        </Button>
+      )}
       {renderTuner("irony")}
       {renderTuner("kaleb")}
       {previewError && <p role="alert" className="text-foreground">{previewError}</p>}

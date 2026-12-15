@@ -50,6 +50,13 @@ describe("free voice and speech cost rules", () => {
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("elevenlabs");
   });
 
+  it("keeps a picked Lovable AI voice, including after the December 24 return date", () => {
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
+    window.localStorage.setItem(VOICE_ENGINE_KEY, "lovable");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("lovable");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT + 1)).toBe("lovable");
+  });
+
   it("moves a saved full-price selection to the half-price tier once", () => {
     window.localStorage.setItem(SPEECH_MODEL_KEY, "original");
     expect(loadSpeechPreferences().mode).toBe("turbo");
