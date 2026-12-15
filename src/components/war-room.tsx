@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, Copy, Download, Eye, FileText, Flame, Link2, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Check, ChevronDown, Copy, Download, Eye, FileText, Flame, Link2, Menu as MenuIcon, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -77,11 +77,11 @@ const PERSONAS: Record<
   },
   irony: {
     name: "Irony",
-    tag: "Wit & Heat",
+    tag: "Gentle & Sharp",
     icon: Flame,
     ring: "ring-persona-irony",
     chip: "bg-persona-irony text-foreground",
-    blurb: "Brutally honest. Cuts the fog. Lights the fire.",
+    blurb: "Gentle. Honest. Coding and planning partner.",
     textClass: "text-persona-irony",
   },
 };
@@ -121,6 +121,12 @@ const INLINABLE_EXTENSIONS = new Set([
   ".xml",
   ".toml",
 ]);
+
+/** True only with a mouse and real keyboard; touch screens open a keyboard on focus. */
+function wantsAutoFocus(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
 
 function loadMessages(): UIMessage[] {
   if (typeof window === "undefined") return [];
@@ -824,13 +830,29 @@ export function WarRoom() {
       window.removeEventListener("beforeunload", onBeforeUnloadConfirm);
     };
   }, []);
+  // Phones: never grab the cursor on our own, or the keyboard covers the chat.
   useEffect(() => {
-    if (status === "ready") textareaRef.current?.focus();
+    if (status === "ready" && wantsAutoFocus()) textareaRef.current?.focus();
   }, [status]);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const closeHeaderMenus = () => {
+    headerRef.current?.querySelectorAll("details[open]").forEach((el) => el.removeAttribute("open"));
+  };
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target;
+      headerRef.current?.querySelectorAll("details[open]").forEach((el) => {
+        if (!(target instanceof Node) || !el.contains(target)) el.removeAttribute("open");
+      });
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
 
   const handleSubmit = async (msg: PromptInputMessage) => {
     const text = msg.text.trim();
     if (!text && msg.files.length === 0) return;
+    if (!wantsAutoFocus()) textareaRef.current?.blur();
     setUploadError(null);
     // Heavy media (video / audio) never goes to the gateway as base64 — it
     // would clog the pipeline and OOM the tab. We keep a text note so the
@@ -934,61 +956,63 @@ export function WarRoom() {
         <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
       )}
       {/* Header */}
-      <header className="relative z-40 border-b border-border/60 bg-card/40 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <div
-              className="grid h-9 w-9 place-items-center rounded-xl bg-[image:var(--gradient-brand)] text-foreground shadow-[var(--shadow-glow)]"
-              aria-hidden
-            >
-              <Flame className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold leading-tight text-foreground">
-                War Room
-              </div>
-              <div className="text-xs text-foreground">
-                <span className="text-persona-kaleb">Kaleb</span>
-                <span> · </span>
-                <span className="text-persona-irony">Irony</span>
-              </div>
-            </div>
+      <header ref={headerRef} className="relative z-40 border-b border-border/60 bg-card/40 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-4xl items-center gap-1.5 px-3 py-2 sm:gap-2 sm:px-4">
+          <div
+            className="hidden h-9 w-9 shrink-0 place-items-center rounded-xl bg-[image:var(--gradient-brand)] text-foreground shadow-[var(--shadow-glow)] sm:grid"
+            aria-hidden
+          >
+            <Flame className="h-4 w-4" />
           </div>
-          <div className="flex max-w-full flex-wrap items-center gap-2">
-            {saveWarning && <p role="alert" className="w-full text-xs text-foreground">{saveWarning}</p>}
-            {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
-            {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
-            <Button variant="ghost"
-              onClick={() => {
-                if (!voicesOn) primeRoomAudio();
-                setVoicesOn((v) => !v);
-              }}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
-                voicesOn
-                  ? "border-primary/70 bg-primary/10 text-foreground"
-                  : "border-border/70 text-foreground hover:border-border hover:text-foreground"
-              )}
-              aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
-              title={
-                voicesOn
-                  ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
-                  : "Voices OFF — new replies will stay silent until you turn this back on."
-              }
-            >
-              {voicesOn ? (
-                <Volume2 className="h-3.5 w-3.5" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5" />
-              )}
-              {voicesOn ? "Voices on" : "Voices off"}
-            </Button>
-            <details className="relative">
-              <summary className="inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-md border border-border/70 px-3 py-1.5 text-xs text-foreground">
-                <Volume2 className="h-3.5 w-3.5" />
+          <div className="hidden shrink-0 text-sm font-semibold text-foreground sm:block">War Room</div>
+          <select
+            aria-label="Talking to"
+            title={active.blurb}
+            value={persona}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (next in PERSONAS) setPersona(next as PersonaKey);
+            }}
+            className={cn(
+              "min-h-12 shrink-0 rounded-md border border-border/70 bg-background px-2 text-sm font-semibold",
+              active.textClass,
+            )}
+          >
+            {(Object.keys(PERSONAS) as PersonaKey[]).map((key) => (
+              <option key={key} value={key} className="text-foreground">
+                {PERSONAS[key].name}
+              </option>
+            ))}
+          </select>
+          <div className="min-w-0 flex-1" />
+          <Button variant="ghost"
+            onClick={() => {
+              if (!voicesOn) primeRoomAudio();
+              setVoicesOn((v) => !v);
+            }}
+            className={cn(
+              "inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-md border p-0 transition-colors",
+              voicesOn
+                ? "border-primary/70 bg-primary/10 text-foreground"
+                : "border-border/70 text-foreground hover:border-border hover:text-foreground"
+            )}
+            aria-label={voicesOn ? "Turn voices off" : "Turn voices on"}
+            title={
+              voicesOn
+                ? "Voices ON — Kaleb & Irony can speak. Click to mute and stop spending."
+                : "Voices OFF — new replies will stay silent until you turn this back on."
+            }
+          >
+            {voicesOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+          </Button>
+          <details className="min-w-0 sm:relative">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-1 rounded-md border border-border/70 px-2.5 text-xs text-foreground [&::-webkit-details-marker]:hidden">
+              <span className="truncate">
                 Voice: {voiceEngine === "browser" ? "Free" : voiceEngine === "lovable" ? "Lovable AI" : `Paid · ${CALEB_VOICE_OPTIONS[speechPreferences.calebVoice].label.split(" ")[0]}`}
-              </summary>
-              <div className="fixed inset-x-3 top-28 z-50 mt-1 flex max-h-[calc(100dvh-18rem)] flex-col gap-3 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-1 sm:max-h-[75vh] sm:w-96">
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+            </summary>
+            <div className="absolute inset-x-3 top-full z-50 mt-1 flex max-h-[calc(100dvh-9rem)] flex-col gap-3 overflow-y-auto rounded-md border border-border bg-background p-3 text-xs text-foreground shadow-lg sm:inset-x-auto sm:right-0 sm:max-h-[75vh] sm:w-96">
                 <label className="flex flex-col gap-1">
                   <span>Speaking with</span>
                   <select
@@ -1064,122 +1088,103 @@ export function WarRoom() {
                     <span>Sophie stays Jessica · bright American</span>
                   </>
                 )}
-              </div>
-            </details>
-            <Button variant="ghost"
-              onClick={() => setShowPrompt(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-primary/70 bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-primary/20"
-              aria-label="Show the instructions the AI sees"
-              title="See the exact instructions sent to the AI before every reply"
+            </div>
+          </details>
+          <details className="relative shrink-0">
+            <summary
+              aria-label="More room tools"
+              className="flex h-12 w-12 cursor-pointer list-none items-center justify-center rounded-md border border-border/70 text-foreground [&::-webkit-details-marker]:hidden"
             >
-              <Eye className="h-3.5 w-3.5" />
-              What they see
-            </Button>
-            <Button variant="ghost"
-              onClick={async () => {
-                const transcript = formatChatForCopy(messages);
-                const ok = await copyTextSafe(transcript);
-                if (ok) {
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              aria-label="Copy conversation"
-              title="Copy entire chat to clipboard"
-            >
-              {copied ? (
-                <Check className="h-3.5 w-3.5 text-green-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copied ? "Copied" : "Copy"}
-            </Button>
-            <Button variant="ghost"
-              onClick={async () => {
-                const ok = await copyTextSafe(window.location.href);
-                if (ok) {
-                  setShared(true);
-                  setTimeout(() => setShared(false), 2000);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              aria-label="Copy shareable link"
-              title="Copy shareable link to the War Room"
-            >
-              {shared ? (
-                <Check className="h-3.5 w-3.5 text-green-400" />
-              ) : (
-                <Link2 className="h-3.5 w-3.5" />
-              )}
-              {shared ? "Link copied" : "Share"}
-            </Button>
-            <Button variant="ghost"
-              onClick={() => exportRoom(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              aria-label="Download room export"
-              title="Save this whole conversation as a file you can load on the other address"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export
-            </Button>
-            <label
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              title="Load a saved room file — it merges in, nothing gets wiped"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import
-              <input
-                type="file"
-                accept="application/json,text/plain,.json,.txt"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (file) void importRoom(file);
+              <MenuIcon className="h-5 w-5" />
+            </summary>
+            <div className="absolute right-0 top-full z-50 mt-1 flex w-64 flex-col gap-0.5 rounded-md border border-border bg-background p-1.5 text-foreground shadow-lg">
+              <Button variant="ghost"
+                onClick={() => {
+                  closeHeaderMenus();
+                  setShowPrompt(true);
                 }}
-              />
-            </label>
-            <Button variant="ghost"
-              onClick={clearRoom}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border/70 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:border-border hover:text-foreground"
-              aria-label="Clear conversation"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear
-            </Button>
-          </div>
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Show the instructions the AI sees"
+              >
+                <Eye className="h-4 w-4" />
+                What they see
+              </Button>
+              <Button variant="ghost"
+                onClick={async () => {
+                  const transcript = formatChatForCopy(messages);
+                  const ok = await copyTextSafe(transcript);
+                  if (ok) {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  }
+                }}
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Copy conversation"
+              >
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copied ? "Copied" : "Copy whole chat"}
+              </Button>
+              <Button variant="ghost"
+                onClick={async () => {
+                  const ok = await copyTextSafe(window.location.href);
+                  if (ok) {
+                    setShared(true);
+                    setTimeout(() => setShared(false), 2000);
+                  }
+                }}
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Copy shareable link"
+              >
+                {shared ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}
+                {shared ? "Link copied" : "Copy room link"}
+              </Button>
+              <Button variant="ghost"
+                onClick={() => {
+                  closeHeaderMenus();
+                  exportRoom(true);
+                }}
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Download room export"
+              >
+                <Download className="h-4 w-4" />
+                Export chat to a file
+              </Button>
+              <label className="flex min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground cursor-pointer">
+                <Upload className="h-4 w-4" />
+                Import a saved chat
+                <input
+                  type="file"
+                  accept="application/json,text/plain,.json,.txt"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    closeHeaderMenus();
+                    if (file) void importRoom(file);
+                  }}
+                />
+              </label>
+              <Button variant="ghost"
+                onClick={() => {
+                  closeHeaderMenus();
+                  clearRoom();
+                }}
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground border-t border-border/60"
+                aria-label="Clear conversation"
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear chat
+              </Button>
+            </div>
+          </details>
         </div>
-
-        {/* Persona selector */}
-        <div className="mx-auto max-w-4xl overflow-x-auto px-4 pb-3">
-          <div className="flex gap-2">
-            {(Object.keys(PERSONAS) as PersonaKey[]).map((key) => {
-              const p = PERSONAS[key];
-              const Icon = p.icon;
-              const isActive = key === persona;
-              return (
-                <Button variant="ghost"
-                  key={key}
-                  onClick={() => setPersona(key)}
-                  className={cn(
-                    "group flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium transition-all",
-                    isActive
-                      ? cn("border-transparent ring-2 ring-offset-2 ring-offset-background text-foreground", p.ring, p.chip)
-                      : "border-border/70 text-foreground hover:text-foreground hover:border-border"
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className={cn(isActive ? "text-foreground" : p.textClass)}>{p.name}</span>
-                  <span className={cn("hidden sm:inline text-[10px]", isActive ? "text-foreground" : "")}>
-                    · {p.tag}
-                  </span>
-                </Button>
-              );
-            })}
+        {(saveWarning || exportNotice) && (
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-2 px-3 pb-2 sm:px-4">
+            {saveWarning && <p role="alert" className="w-full text-xs text-foreground">{saveWarning}</p>}
+            {exportNotice && <p role="status" className="w-full text-xs text-foreground">{exportNotice}</p>}
+            {exportNotice && <Button variant="outline" onClick={() => exportRoom(true)} aria-label="Download chat backup" className="min-h-12 text-xs"><Download className="h-4 w-4" />Download chat</Button>}
           </div>
-          <p className="mt-2 text-[11px] text-foreground">{active.blurb}</p>
-        </div>
+        )}
       </header>
 
       {/* Conversation */}
@@ -1194,7 +1199,7 @@ export function WarRoom() {
                 </div>
               }
               title="The room is open"
-              description="Pick a pillar above (or leave it on The Room). Drop text, files, images — start building."
+              description="Pick who you're talking to up top (or leave it on The Room). Drop text, files, images — start building."
             />
           ) : (
             messages.map((m) => (
@@ -1297,7 +1302,6 @@ export function WarRoom() {
               <ComposerAttachments />
               <PromptInputTextarea
                 ref={textareaRef}
-                autoFocus
                 onChange={(event) => saveDraftNow(event.currentTarget.value)}
                 placeholder={`Talk to ${active.name}…`}
               />
