@@ -137,6 +137,15 @@ describe("room preservation", () => {
         headers: { "Content-Type": "audio/mpeg", "X-Voice-Provider": "elevenlabs" },
       });
     });
+  // Runs before any test voices this reply: an already-made clip may still be saved.
+  it.each(["browser", "lovable"])("never spends ElevenLabs on an MP3 while the %s voice is picked", async (engine) => {
+    localStorage.setItem("war-room:voice-engine:v1", engine);
+    mp3AndLink();
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Download irony MP3" }));
+    await screen.findByText("MP3 needs ElevenLabs — pick it under Voice");
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("never-voiced reply: makes the clip and link first, then Save MP3 hands the private link over inside the tap", async () => {
     mp3AndLink();
     const click = vi

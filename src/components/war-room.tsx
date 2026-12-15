@@ -327,6 +327,28 @@ async function getVoiceClip(
   return request;
 }
 
+// ElevenLabs speech is made only while ElevenLabs is the voice Jed picked, so
+// Free and Lovable AI never spend ElevenLabs credits, MP3 downloads included.
+function brandedSpeechPicked(): boolean {
+  return loadVoiceEngine() === "elevenlabs";
+}
+
+// A clip that was already made earlier; never asks the provider for a new one.
+async function getSavedBrandedClip(
+  persona: "kaleb" | "irony",
+  text: string,
+): Promise<CachedVoiceClip | null> {
+  const clean = cleanVoiceText(text);
+  if (!clean) return null;
+  for (const key of await voiceCacheKeys(persona, clean)) {
+    const cached = await readCachedVoiceClip(key);
+    if (cached?.provider === "elevenlabs") return cached;
+  }
+  return null;
+}
+
+const MP3_NEEDS_ELEVENLABS = "MP3 needs ElevenLabs — pick it under Voice";
+
 // Lovable AI voice. The request is not tied to the Stop button: a clip that was
 // started is finished and saved, so it is never made (and billed) twice.
 async function getAiVoiceClip(
@@ -2000,7 +2022,7 @@ function DownloadVoiceButton({
   // Mirrors Vocal Pop: the MP3 and its private save link are ready BEFORE the
   // tap, so the tap hands the link to the phone instantly (no waiting inside
   // the tap — phones silently drop downloads that start after a network wait).
-  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error" | "blocked">("idle");
   const readyRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const preparingRef = useRef(false);
@@ -2116,6 +2138,10 @@ function DownloadVoiceButton({
     }
     // Never-voiced reply: make the clip first (uses voice credits), then the
     // button becomes Save MP3 for a fresh tap.
+    if (!brandedSpeechPicked()) {
+      setState("blocked");
+      return;
+    }
     setState("making");
     void getVoiceClip(persona, text)
       .then(({ blob }) => {
@@ -2130,6 +2156,7 @@ function DownloadVoiceButton({
     state === "preparing" ? "Getting MP3 ready…" :
     state === "ready" ? "Save MP3" :
     state === "done" ? "Downloading — save again" :
+    state === "blocked" ? MP3_NEEDS_ELEVENLABS :
     state === "error" ? "Voice unavailable — retry" : "Download MP3";
   return (
     <Button variant="ghost"
@@ -2364,7 +2391,7 @@ function PlayRoomButton({
 }
 
 function DownloadRoomRecordingButton({ message, allowSingle = false }: { message: UIMessage; allowSingle?: boolean }) {
-  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error">("idle");
+  const [state, setState] = useState<"idle" | "making" | "preparing" | "ready" | "done" | "error" | "blocked">("idle");
   const recordingRef = useRef<Blob | null>(null);
   const linkRef = useRef<{ url: string; filename: string; at: number } | null>(null);
   const fullText = message.parts
@@ -2416,9 +2443,17 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
       return;
     }
     setState("making");
+    const paid = brandedSpeechPicked();
+    let needsElevenLabs = false;
     void Promise.all(
       blocks.map(async (block) => {
-        const clip = await getVoiceClip(block.persona, block.text);
+        const clip = paid
+          ? await getVoiceClip(block.persona, block.text)
+          : await getSavedBrandedClip(block.persona, block.text);
+        if (!clip) {
+          needsElevenLabs = true;
+          throw new Error("MP3 needs ElevenLabs");
+        }
         return clip.blob;
       }),
     )
@@ -2427,7 +2462,7 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
         recordingRef.current = recording;
         await prepareLink(recording);
       })
-      .catch(() => setState("error"));
+      .catch(() => setState(needsElevenLabs ? "blocked" : "error"));
   };
 
   const label =
@@ -2435,6 +2470,7 @@ function DownloadRoomRecordingButton({ message, allowSingle = false }: { message
     state === "preparing" ? "Getting MP3 ready…" :
     state === "ready" ? "Save MP3" :
     state === "done" ? "Download requested — save again" :
+    state === "blocked" ? MP3_NEEDS_ELEVENLABS :
     state === "error" ? "MP3 unavailable — retry" :
     "Download MP3";
 
