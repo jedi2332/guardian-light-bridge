@@ -6,7 +6,11 @@
 export const LOCKED_IRONY_MODEL = "google/gemini-3-flash-preview" as const;
 export const LOCKED_KALEB_MODEL = "google/gemini-3-flash-preview" as const;
 
+// Irony's active prompt is the 2026-12-15 snapshot Jed ordered. The hash of her
+// 2026-06-30 backup is kept so the backup can still be verified.
 export const LOCKED_IRONY_PROMPT_HASH =
+  "87d5e6efd35bc92c174a107159a4dd9e6fa597fab4af77069c5c68ae95826d56";
+export const IRONY_BACKUP_PROMPT_HASH_2026_06_30 =
   "cdebbe5452f4d35fb0780f1f8bbc8e288334a68a4b55b6fbfac5425844272409";
 export const LOCKED_KALEB_PROMPT_HASH =
   "1d39bed89e17019ef447d9eb9131b656dbb674f9bda2a4b1541d1f57a8a8d100";

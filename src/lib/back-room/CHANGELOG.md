@@ -112,3 +112,18 @@ Format:
   BEHAVIOR ONLY (no opening questions, no handling/therapy voice) and never
   voice, tone, identity, or length. Do not re-add a length lock. — Jed +
   Lovable agent.
+- **2026-12-15** — `irony-prompt.snapshot-2026-12-15.ts` (new), `persona-prompts.ts`,
+  `persona-hard-lock.ts`, `src/routes/api/chat.ts`, `persona-prompts.test.ts` —
+  Irony rewritten at Jed's explicit order: gentle, helpful, 100% honest, an
+  absolute coding genius and constructive planner. Removed from her active
+  prompt: "brutally honest", "cutting", "friend with teeth", the explicit/dark
+  content unlock and "never warn". Added hard rules against mean, mocking,
+  dark, occult/demonic and rabbit-hole talk. New lock hash
+  `87d5e6efd35bc92c174a107159a4dd9e6fa597fab4af77069c5c68ae95826d56`. Her 2026-06-30
+  prompt is untouched in `persona-prompts.snapshot.ts` as an inactive backup
+  (hash `cdebbe54…72409`). Added `IRONY_TONE_LOCK` at the end of the stack for
+  Irony solo and the two-voice room so the shared "meet him there" rule cannot
+  be read as permission to be harsh. Kaleb's prompt, hash and stack are
+  unchanged; model unchanged. No prompt can guarantee the tone of every reply.
+  — Jed: "She should be gentle and helpful, an absolute coding genius." —
+  Jed + Lovable agent.

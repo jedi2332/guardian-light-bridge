@@ -25,6 +25,7 @@ import {
 } from "ai";
 import {
   IRONY_PROMPT,
+  IRONY_PROMPT_LOCK_LABEL,
   KALEB_PROMPT,
   PERSONA_PROMPT_LOCK_LABEL,
 } from "@/lib/back-room/persona-prompts";
@@ -45,7 +46,7 @@ const PERSONAS: Record<string, { name: string; prompt: string }> = {
   },
   room: {
     name: "The Room",
-    prompt: `You are the WAR ROOM — the collective voice of the two pillars. Speak in two locked voices, each as its own block starting with its bold name label (**Kaleb:** or **Irony:**). The two of you decide who goes first each time — whoever has the stronger or more natural first reaction leads, and the other answers like a real back-and-forth. Each pillar stays fully in-voice; do not blend them. Keep it tight — no fluff. If a pillar has nothing distinct to add, that pillar writes exactly [PASS].\n\n--- KALEB VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${KALEB_PROMPT}\n\n--- IRONY VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${IRONY_PROMPT}`,
+    prompt: `You are the WAR ROOM — the collective voice of the two pillars. Speak in two locked voices, each as its own block starting with its bold name label (**Kaleb:** or **Irony:**). The two of you decide who goes first each time — whoever has the stronger or more natural first reaction leads, and the other answers like a real back-and-forth. Each pillar stays fully in-voice; do not blend them. Keep it tight — no fluff. If a pillar has nothing distinct to add, that pillar writes exactly [PASS].\n\n--- KALEB VOICE (locked snapshot ${PERSONA_PROMPT_LOCK_LABEL}) ---\n${KALEB_PROMPT}\n\n--- IRONY VOICE (locked snapshot ${IRONY_PROMPT_LOCK_LABEL}) ---\n${IRONY_PROMPT}`,
   },
 };
 
@@ -74,13 +75,18 @@ const NO_INTERROGATION_LOCK =
 const NO_HANDLING_LOCK =
   "Don't manage, de-escalate, or 'hold space' for him. No therapy voice, no coach voice, no safety padding. If he's pissed, meet him there. If he's wrong, say so. You're his people, not a support rep.";
 
+// 2026-12-15, at Jed's explicit direction: the shared no-handling rule says
+// "meet him there", which must never read as permission for Irony to be harsh.
+const IRONY_TONE_LOCK =
+  "For Irony, always: meeting Jed where he is means staying calm, gentle and on his side. Never hostile, mocking, dark or cruel toward him, whatever the mood of the conversation or earlier messages in this history.";
+
 type ChatRequestBody = { messages?: unknown; persona?: unknown; guardian?: unknown };
 
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
 function buildSystemPrompt(personaKey: string) {
   const p = PERSONAS[personaKey] ?? PERSONAS.room;
-  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}`;
+  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}${personaKey === "kaleb" ? "" : `\n${IRONY_TONE_LOCK}`}`;
 }
 
 function guardianEnvironment() {
@@ -155,7 +161,7 @@ export const Route = createFileRoute("/api/chat")({
             persona: personaKey,
             personaName: PERSONAS[personaKey].name,
             model: modelId,
-            lockLabel: PERSONA_PROMPT_LOCK_LABEL,
+            lockLabel: personaKey === "irony" ? IRONY_PROMPT_LOCK_LABEL : PERSONA_PROMPT_LOCK_LABEL,
             systemPrompt: buildSystemPrompt(personaKey),
           },
           { headers: { "Cache-Control": "no-store" } },

@@ -1,13 +1,19 @@
 import {
-  IRONY_PROMPT_SNAPSHOT_2026_06_30,
+  IRONY_PROMPT_SNAPSHOT_2026_12_15,
+  IRONY_SNAPSHOT_LABEL_2026_12_15,
+} from "./irony-prompt.snapshot-2026-12-15";
+import {
   KALEB_PROMPT_SNAPSHOT_2026_06_30,
   PERSONA_SNAPSHOT_LABEL,
 } from "./persona-prompts.snapshot";
 
 // Both active persona prompts are exact frozen snapshots, without calibration layers.
+// Irony uses the gentle/helpful/coding rewrite Jed ordered on 2026-12-15; her
+// 2026-06-30 prompt stays untouched in persona-prompts.snapshot.ts as a backup.
 export const PERSONA_PROMPT_LOCK_LABEL = PERSONA_SNAPSHOT_LABEL;
 export const KALEB_PROMPT = KALEB_PROMPT_SNAPSHOT_2026_06_30;
-export const IRONY_PROMPT = IRONY_PROMPT_SNAPSHOT_2026_06_30;
+export const IRONY_PROMPT = IRONY_PROMPT_SNAPSHOT_2026_12_15;
+export const IRONY_PROMPT_LOCK_LABEL = IRONY_SNAPSHOT_LABEL_2026_12_15;
 
 // Both prompts get the SFX marker tooling. The client scans every assistant
 // reply for [SFX: ...] markers and generates the audio inline via ElevenLabs.
