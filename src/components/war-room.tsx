@@ -50,6 +50,7 @@ import {
   loadVoiceEngine,
   saveVoiceEnginePick,
   speakWithBrowser,
+  speechChunks,
   type VoiceEngine,
 } from "@/lib/back-room/browser-voice";
 
@@ -419,6 +420,36 @@ async function isPlayableVoiceBlob(blob: Blob): Promise<boolean> {
     ascii.startsWith("fLaC") ||
     (header[0] === 0xff && (header[1] & 0xe0) === 0xe0)
   );
+}
+
+// Lovable AI speech is made a few sentences at a time, so the first sound comes
+// in a couple of seconds instead of after the whole reply, and no single
+// request runs long enough to be cut off. The next piece is made while one plays.
+const AI_VOICE_CHUNK_CHARS = 300;
+const AI_VOICE_NOT_ARRIVED = "Lovable voice didn't arrive — tap to retry";
+const PHONE_HELD_SOUND = "Your phone held the sound — tap to play";
+
+async function playAiVoice(
+  persona: "kaleb" | "irony",
+  text: string,
+  signal: AbortSignal,
+  onPlaying: () => void,
+): Promise<void> {
+  const chunks = speechChunks(cleanVoiceText(text), AI_VOICE_CHUNK_CHARS);
+  let next: Promise<CachedVoiceClip> | null = null;
+  for (let i = 0; i < chunks.length; i++) {
+    const chunk = chunks[i];
+    if (!chunk) continue;
+    signal.throwIfAborted();
+    const clip: Promise<CachedVoiceClip> = next ?? getAiVoiceClip(persona, chunk, signal);
+    const following = chunks[i + 1];
+    next = following ? getAiVoiceClip(persona, following, signal) : null;
+    if (next) void next.catch(() => undefined);
+    const { blob } = await clip;
+    signal.throwIfAborted();
+    onPlaying();
+    await playRoomAudio(blob, signal);
+  }
 }
 
 function stopAllVoicePlayback() {
@@ -1927,7 +1958,7 @@ function PlayVoiceButton({
   autoPlay?: boolean;
   onAutoPlayConsumed?: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error" | "held">("idle");
   const [provider, setProvider] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastAutoPlayKeyRef = useRef<string | null>(null);
@@ -1964,9 +1995,15 @@ function PlayVoiceButton({
         if (!controller.signal.aborted) setState("idle");
         return;
       }
-      const { blob, provider: voiceProvider } = engine === "lovable"
-        ? await getAiVoiceClip(persona, text, controller.signal)
-        : await getVoiceClip(persona, text, controller.signal);
+      if (engine === "lovable") {
+        await playAiVoice(persona, text, controller.signal, () => {
+          setProvider(AI_VOICE_PROVIDER);
+          setState("playing");
+        });
+        if (!controller.signal.aborted) setState("idle");
+        return;
+      }
+      const { blob, provider: voiceProvider } = await getVoiceClip(persona, text, controller.signal);
       controller.signal.throwIfAborted();
       setProvider(voiceProvider);
       setState("playing");
@@ -1974,7 +2011,8 @@ function PlayVoiceButton({
       if (!controller.signal.aborted) setState("idle");
     } catch (err) {
       if (controller.signal.aborted) return;
-      setState(isAbortError(err) || isAutoplayBlockedError(err) ? "idle" : "error");
+      // The phone refused to start sound without a tap: say so instead of going quiet.
+      setState(isAbortError(err) ? "idle" : isAutoplayBlockedError(err) ? "held" : "error");
     } finally {
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
@@ -2004,7 +2042,8 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : "Voice unavailable — retry") : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+    state === "held" ? PHONE_HELD_SOUND :
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : loadVoiceEngine() === "lovable" ? AI_VOICE_NOT_ARRIVED : "Voice unavailable — retry") : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
     <Button variant="ghost"
@@ -2284,7 +2323,7 @@ function PlayRoomButton({
   autoPlay?: boolean;
   onAutoPlayConsumed?: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "error" | "held">("idle");
   const [current, setCurrent] = useState<"kaleb" | "irony" | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastAutoPlayKeyRef = useRef<string | null>(null);
@@ -2318,9 +2357,7 @@ function PlayRoomButton({
     const preferences = loadSpeechPreferences();
     const engine = loadVoiceEngine();
     const fetchClip = (block: (typeof blocks)[number]) =>
-      engine === "lovable"
-        ? getAiVoiceClip(block.persona, block.text, signal)
-        : getVoiceClip(block.persona, block.text, signal, preferences);
+      getVoiceClip(block.persona, block.text, signal, preferences);
 
     setState("loading");
     try {
@@ -2330,6 +2367,18 @@ function PlayRoomButton({
           setCurrent(block.persona);
           setState("playing");
           await speakWithBrowser(block.persona, cleanVoiceText(block.text), signal);
+        }
+        setCurrent(null);
+        setState("idle");
+        return;
+      }
+      if (engine === "lovable") {
+        for (const block of blocks) {
+          signal.throwIfAborted();
+          await playAiVoice(block.persona, block.text, signal, () => {
+            setCurrent(block.persona);
+            setState("playing");
+          });
         }
         setCurrent(null);
         setState("idle");
@@ -2355,7 +2404,7 @@ function PlayRoomButton({
     } catch (err) {
       if (signal.aborted) return;
       setCurrent(null);
-      setState(isAbortError(err) || isAutoplayBlockedError(err) ? "idle" : "error");
+      setState(isAbortError(err) ? "idle" : isAutoplayBlockedError(err) ? "held" : "error");
     } finally {
       controller.abort();
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
@@ -2386,7 +2435,8 @@ function PlayRoomButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
-    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : "Voice unavailable — retry Room") :
+    state === "held" ? PHONE_HELD_SOUND :
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : loadVoiceEngine() === "lovable" ? AI_VOICE_NOT_ARRIVED : "Voice unavailable — retry Room") :
     "▶ Play the Room";
 
   return (

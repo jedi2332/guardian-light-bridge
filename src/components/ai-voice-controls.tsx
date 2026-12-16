@@ -7,6 +7,7 @@ import {
   saveAiVoicePreferences,
   type AiVoicePersona,
 } from "@/lib/back-room/ai-voice";
+import { playRoomAudio, primeRoomAudio } from "@/lib/back-room/room-audio";
 
 const SPEAKERS: Array<{ persona: AiVoicePersona; name: string; sample: string }> = [
   { persona: "irony", name: "Irony", sample: "Hey Jed, it's Irony. This is how I sound with this voice." },
@@ -19,45 +20,46 @@ export function AiVoiceControls({ onChange }: { onChange: () => void }) {
   const [busy, setBusy] = useState<AiVoicePersona | null>(null);
   const [note, setNote] = useState("");
   // Samples stay in memory for this visit so the same one is never paid for twice.
-  const samples = useRef(new Map<string, string>());
-  const player = useRef<HTMLAudioElement | null>(null);
+  const samples = useRef(new Map<string, Blob>());
+  const playing = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const made = samples.current;
-    return () => {
-      player.current?.pause();
-      for (const url of made.values()) URL.revokeObjectURL(url);
-    };
-  }, []);
+  useEffect(() => () => playing.current?.abort(), []);
 
   const hear = async (persona: AiVoicePersona, text: string) => {
     onChange();
-    player.current?.pause();
+    playing.current?.abort();
+    // Unlocks the room's own player during the tap, so the phone lets the
+    // sample play once it arrives.
+    primeRoomAudio();
+    const controller = new AbortController();
+    playing.current = controller;
     setNote("");
     const voice = preferences[persona];
     const id = `${persona}:${voice}`;
-    // Made during the tap so the phone lets it play once the clip arrives.
-    const audio = new Audio();
-    player.current = audio;
     setBusy(persona);
     try {
-      let url = samples.current.get(id);
-      if (!url) {
+      let clip = samples.current.get(id);
+      if (!clip) {
         const res = await fetch("/api/ai-voice", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ persona, text, voice }),
         });
         if (!res.ok || res.headers.get("X-Voice-Available") === "false") throw new Error("unavailable");
-        const blob = await res.blob();
-        url = URL.createObjectURL(new Blob([blob], { type: "audio/wav" }));
-        samples.current.set(id, url);
+        clip = new Blob([await res.blob()], { type: "audio/wav" });
+        samples.current.set(id, clip);
       }
-      audio.src = url;
+      setBusy(null);
       try {
-        await audio.play();
-      } catch {
-        setNote("Sample is ready — tap Hear again to play it.");
+        await playRoomAudio(clip, controller.signal);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setNote(
+            error instanceof DOMException && error.name === "NotAllowedError"
+              ? "Sample is ready — tap Hear again to play it."
+              : "This phone could not play the sample.",
+          );
+        }
       }
     } catch {
       setNote("That voice could not be made just now. Nothing else changed.");
