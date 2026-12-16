@@ -184,16 +184,18 @@ const MAX_VOICE_CACHE_ITEMS = 36;
 const voiceClipMemory = new Map<string, CachedVoiceClip>();
 const voiceClipRequests = new Map<string, { promise: Promise<CachedVoiceClip>; signal?: AbortSignal }>();
 
-function cleanVoiceText(text: string): string {
-  return text
+// The 2,500-character cap protects ElevenLabs credits only. The free phone voice
+// and the Lovable AI voice read the whole reply (Jed, 2026-12-16).
+function cleanVoiceText(text: string, capped = true): string {
+  const clean = text
     .replace(/\[SFX:[^\]]*\]/gi, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
     // Never speak the speaker's name label ("Kaleb:", "Irony:") — gold standard duo rule.
     .replace(/(^|\n)[ \t>#*_-]*(?:Kaleb|Caleb|Irony|Sophie)(?:\s*\([^)\n]*\))?\s*:\s*/gi, "$1")
     .replace(/[*_`>#]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 2500);
+    .trim();
+  return capped ? clean.slice(0, 2500) : clean;
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -435,7 +437,7 @@ async function playAiVoice(
   signal: AbortSignal,
   onPlaying: () => void,
 ): Promise<void> {
-  const chunks = speechChunks(cleanVoiceText(text), AI_VOICE_CHUNK_CHARS);
+  const chunks = speechChunks(cleanVoiceText(text, false), AI_VOICE_CHUNK_CHARS);
   let next: Promise<CachedVoiceClip> | null = null;
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
@@ -2004,7 +2006,7 @@ function PlayVoiceButton({
       const engine = loadVoiceEngine();
       if (engine === "browser") {
         setState("playing");
-        await speakWithBrowser(persona, cleanVoiceText(text), controller.signal);
+        await speakWithBrowser(persona, cleanVoiceText(text, false), controller.signal);
         if (!controller.signal.aborted) setState("idle");
         return;
       }
@@ -2379,7 +2381,7 @@ function PlayRoomButton({
           signal.throwIfAborted();
           setCurrent(block.persona);
           setState("playing");
-          await speakWithBrowser(block.persona, cleanVoiceText(block.text), signal);
+          await speakWithBrowser(block.persona, cleanVoiceText(block.text, false), signal);
         }
         setCurrent(null);
         setState("idle");

@@ -25,3 +25,4 @@
 - [x] Record sandbox architecture, provider/browser privacy limits and context changes.
 - [ ] DEPLOYMENT GATE (outside accepted sandbox scope): zero managed auth users prevent verified per-user allowlisting. Add and test authorization on chat, speech (including /api/ai-voice) and prompt inspection before any deployment; current APIs are not owner-authenticated. Hosted auth/provider settings remain unverified.
 - [x] MP3 save link now ready before the tap (Vocal Pop order). Real ElevenLabs clip downloaded in a simulated Android phone inside an embedded cross-origin window: exact ID3 MP3, dated filename, no errors. 38 tests pass. Samsung hardware not exercised; nothing published.
+- [x] Free phone voice and Lovable AI voice read the whole reply (no 2,500-character cap); ElevenLabs keeps its cap. Two checks pass; not heard on Jed's phone.
