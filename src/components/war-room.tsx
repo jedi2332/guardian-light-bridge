@@ -929,14 +929,27 @@ export function WarRoom() {
     const payload = `${transcript}\n\n--- MACHINE-READABLE MERGE BACKUP ---\n${backup}`;
     const name = `caleb-war-room-${new Date().toISOString().slice(0, 10)}.txt`;
     const file = new File([payload], name, { type: "text/plain;charset=utf-8" });
-    if (!directDownload && navigator.canShare?.({ files: [file] }) && typeof navigator.share === "function") {
-      void navigator.share({ files: [file], title: name }).catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") return;
-        setExportNotice("Sharing unavailable. Tap Download chat instead.");
-      });
-    } else {
+    const requestDownload = () => {
       downloadText(payload, name);
       setExportNotice(`Download requested: ${name}. Check your phone’s Downloads folder.`);
+    };
+    // The phone's save/share sheet must start inside this tap, not after a wait.
+    // Forcing a blob download skips the available native handoff in embedded rooms.
+    try {
+      if (!directDownload && typeof navigator.share === "function" && navigator.canShare?.({ files: [file] })) {
+        void navigator.share({ files: [file], title: name }).then(() => {
+          setExportNotice("Chat handed to your phone’s share options. Saving is handled by your phone.");
+        }).catch((error: unknown) => {
+          const cancelled = error instanceof Error && error.name === "AbortError";
+          setExportNotice(cancelled
+            ? "Export cancelled. Your chat is unchanged. Tap Download chat to try a direct save."
+            : "Phone sharing unavailable. Tap Download chat to try a direct save.");
+        });
+      } else {
+        requestDownload();
+      }
+    } catch {
+      setExportNotice("Export could not start. Your chat is unchanged. Tap Download chat to try again.");
     }
   };
 
@@ -1181,7 +1194,7 @@ export function WarRoom() {
               <Button variant="ghost"
                 onClick={() => {
                   closeHeaderMenus();
-                  exportRoom(true);
+                  exportRoom();
                 }}
                 className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Download room export"

@@ -274,6 +274,36 @@ describe("room preservation", () => {
     expect(localStorage.getItem("war-room:draft:v1")).toBe("Preserve this draft");
     expect(JSON.parse(localStorage.getItem("war-room:messages:v1") ?? "[]")).toHaveLength(2);
   });
+  it("hands the chat to native phone sharing during the export tap when supported", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.create(navigator, {
+      share: { value: share }, canShare: { value: () => true },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Download room export" }));
+    expect(share).toHaveBeenCalledTimes(1);
+    const file = share.mock.calls[0][0].files[0] as File;
+    expect(file.name).toMatch(/^caleb-war-room-\d{4}-\d{2}-\d{2}\.txt$/);
+    expect(file.type).toBe("text/plain;charset=utf-8");
+    expect(file.size).toBeGreaterThan(0);
+    expect(click).not.toHaveBeenCalled();
+    await screen.findByText("Chat handed to your phone’s share options. Saving is handled by your phone.");
+  });
+  it("offers a fresh direct-download tap if phone sharing fails", async () => {
+    vi.stubGlobal("navigator", Object.create(navigator, {
+      share: { value: vi.fn().mockRejectedValue(new Error("unavailable")) },
+      canShare: { value: () => true },
+    }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    render(<WarRoom />);
+    fireEvent.click(screen.getByRole("button", { name: "Download room export" }));
+    await screen.findByText("Phone sharing unavailable. Tap Download chat to try a direct save.");
+    expect(click).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Download chat backup" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("war-room:draft:v1")).toBe("Preserve this draft");
+  });
   it("holds transient exact send in this room only, with no browser persistence", async () => {
     const { unmount } = render(<WarRoom />);
     const { act } = await import("@testing-library/react");

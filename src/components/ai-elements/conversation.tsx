@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { downloadText } from "@/lib/downloadFile";
 import type { UIMessage } from "ai";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
@@ -118,7 +119,7 @@ export type ConversationDownloadProps = Omit<
 const defaultFormatMessage = (message: UIMessage): string => {
   const roleLabel =
     message.role.charAt(0).toUpperCase() + message.role.slice(1);
-  return `**${roleLabel}:** ${getMessageText(message)}`;
+  return `${roleLabel}: ${getMessageText(message)}`;
 };
 
 export const messagesToMarkdown = (
@@ -131,23 +132,14 @@ export const messagesToMarkdown = (
 
 export const ConversationDownload = ({
   messages,
-  filename = "conversation.md",
+  filename = "caleb-war-room-conversation.txt",
   formatMessage = defaultFormatMessage,
   className,
   children,
   ...props
 }: ConversationDownloadProps) => {
   const handleDownload = useCallback(() => {
-    const markdown = messagesToMarkdown(messages, formatMessage);
-    const blob = new Blob([markdown], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    downloadText(messagesToMarkdown(messages, formatMessage), filename);
   }, [messages, filename, formatMessage]);
 
   return (
