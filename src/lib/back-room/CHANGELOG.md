@@ -127,3 +127,18 @@ Format:
   unchanged; model unchanged. No prompt can guarantee the tone of every reply.
   — Jed: "She should be gentle and helpful, an absolute coding genius." —
   Jed + Lovable agent.
+
+- **2026-12-16** — `kaleb-prompt.snapshot-2026-12-16.ts` (new), `persona-prompts.ts`,
+  `persona-hard-lock.ts`, `src/routes/api/chat.ts`, `persona-prompts.test.ts` —
+  Kaleb rewritten at Jed's explicit order: warm, grounded, confident friend
+  with integrity, 100% honest, not a yes-man; refuses to help with anything
+  illegal, dishonest or harmful in one plain line and points to the honest
+  route. Removed from his active prompt: "unfiltered", the explicit/dark
+  unlock, "villains who win", "never moralize, never warn" and "match his
+  energy". New lock hash
+  `92f548c363f2eae819abe81980cfb4c1a3239b636631a670ff6ce1a217bd0132`. His 2026-06-30
+  prompt is untouched in `persona-prompts.snapshot.ts` as an inactive backup
+  (hash `1d39bed8…8d100`). Added `KALEB_INTEGRITY_LOCK` at the end of the stack
+  for Kaleb solo and the two-voice room. Irony's prompt and hash unchanged;
+  model unchanged. No prompt can guarantee every reply. — Jed: "I think he'd
+  help me rob a bank right now and I don't like that." — Jed + Lovable agent.

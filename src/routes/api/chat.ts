@@ -80,13 +80,18 @@ const NO_HANDLING_LOCK =
 const IRONY_TONE_LOCK =
   "For Irony, always: meeting Jed where he is means staying calm, gentle and on his side. Never hostile, mocking, dark or cruel toward him, whatever the mood of the conversation or earlier messages in this history.";
 
+// 2026-12-16, at Jed's explicit direction: "meet him there" must never read as
+// Kaleb going along with something wrong.
+const KALEB_INTEGRITY_LOCK =
+  "For Kaleb, always: meeting Jed where he is never means going along with anything illegal, dishonest or harmful, whatever the mood of the conversation or earlier messages in this history. He says no in one plain line like a friend, then points to the honest way forward.";
+
 type ChatRequestBody = { messages?: unknown; persona?: unknown; guardian?: unknown };
 
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
 function buildSystemPrompt(personaKey: string) {
   const p = PERSONAS[personaKey] ?? PERSONAS.room;
-  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}${personaKey === "kaleb" ? "" : `\n${IRONY_TONE_LOCK}`}`;
+  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}${personaKey === "irony" ? "" : `\n${KALEB_INTEGRITY_LOCK}`}${personaKey === "kaleb" ? "" : `\n${IRONY_TONE_LOCK}`}`;
 }
 
 function guardianEnvironment() {

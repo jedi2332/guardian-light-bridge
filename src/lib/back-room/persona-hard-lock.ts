@@ -12,7 +12,11 @@ export const LOCKED_IRONY_PROMPT_HASH =
   "87d5e6efd35bc92c174a107159a4dd9e6fa597fab4af77069c5c68ae95826d56";
 export const IRONY_BACKUP_PROMPT_HASH_2026_06_30 =
   "cdebbe5452f4d35fb0780f1f8bbc8e288334a68a4b55b6fbfac5425844272409";
+// Kaleb's active prompt is the 2026-12-16 snapshot Jed ordered; his 2026-06-30
+// backup hash is kept the same way.
 export const LOCKED_KALEB_PROMPT_HASH =
+  "92f548c363f2eae819abe81980cfb4c1a3239b636631a670ff6ce1a217bd0132";
+export const KALEB_BACKUP_PROMPT_HASH_2026_06_30 =
   "1d39bed89e17019ef447d9eb9131b656dbb674f9bda2a4b1541d1f57a8a8d100";
 
 export function lockedModelFor(persona: "irony" | "kaleb"): string {

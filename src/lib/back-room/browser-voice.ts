@@ -41,6 +41,18 @@ export function isVoiceEngine(value: unknown): value is VoiceEngine {
 // had stayed on paid speech. One-time move back to Free; a later pick sticks.
 const FREE_VOICE_RESET_KEY = "war-room:voice-free-reset:2026-12-14";
 
+// Jed ordered on 2026-12-16 that the Lovable AI voices be put in this room,
+// because his screen has no free voice. One-time move from Free to Lovable AI;
+// an ElevenLabs pick is left alone and a later Free pick sticks. The switch is
+// marked "auto" until Jed picks a voice himself, so the December 24 return to
+// the real voices he approved still happens.
+export const LOVABLE_VOICE_SWITCH_KEY = "war-room:voice-lovable-switch:2026-12-16";
+
+export function saveVoiceEnginePick(engine: VoiceEngine): void {
+  window.localStorage.setItem(VOICE_ENGINE_KEY, engine);
+  window.localStorage.setItem(LOVABLE_VOICE_SWITCH_KEY, "done");
+}
+
 // Free is the default everywhere. Paid speech is never chosen for Jed: a device
 // without a built-in voice stays silent on Free and says so, rather than
 // quietly spending credits.
@@ -51,12 +63,19 @@ export function loadVoiceEngine(now = Date.now()): VoiceEngine {
       window.localStorage.setItem(FREE_VOICE_RESET_KEY, "done");
       if (now < BRANDED_VOICE_RETURN_AT) window.localStorage.setItem(VOICE_ENGINE_KEY, "browser");
     }
+    if (window.localStorage.getItem(LOVABLE_VOICE_SWITCH_KEY) === null) {
+      const stays = window.localStorage.getItem(VOICE_ENGINE_KEY) === "elevenlabs" || now >= BRANDED_VOICE_RETURN_AT;
+      window.localStorage.setItem(LOVABLE_VOICE_SWITCH_KEY, stays ? "done" : "auto");
+      if (!stays) window.localStorage.setItem(VOICE_ENGINE_KEY, "lovable");
+    }
     const saved = window.localStorage.getItem(VOICE_ENGINE_KEY);
+    const switchedForHim = saved === "lovable" && window.localStorage.getItem(LOVABLE_VOICE_SWITCH_KEY) === "auto";
     const returnAlreadyHandled = window.localStorage.getItem(BRANDED_VOICE_RETURN_KEY) === "done";
     // Jed approved this one-time paid-speech return on 2026-12-07. Merely
     // loading the room does not synthesize audio or probe the credit balance.
-    if ((saved === null || saved === "browser") && now >= BRANDED_VOICE_RETURN_AT && !returnAlreadyHandled) {
+    if ((saved === null || saved === "browser" || switchedForHim) && now >= BRANDED_VOICE_RETURN_AT && !returnAlreadyHandled) {
       window.localStorage.setItem(BRANDED_VOICE_RETURN_KEY, "done");
+      window.localStorage.setItem(LOVABLE_VOICE_SWITCH_KEY, "done");
       window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
       window.localStorage.setItem(SPEECH_MODEL_KEY, "turbo");
       return "elevenlabs";

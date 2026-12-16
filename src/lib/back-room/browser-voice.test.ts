@@ -7,6 +7,7 @@ import {
   VOICE_ENGINE_KEY,
   loadBrowserVoicePreferences,
   loadVoiceEngine,
+  saveVoiceEnginePick,
   saveBrowserVoicePreferences,
   speakWithBrowser,
   DEVICE_VOICE_SILENT,
@@ -38,21 +39,28 @@ function stubDeviceVoice(speak = vi.fn()) {
 }
 
 describe("free voice and speech cost rules", () => {
-  it("never picks paid speech for a device with no built-in voice", () => {
+  it("puts the room on Lovable AI once, as Jed ordered, never on ElevenLabs, then respects a Free pick", () => {
     expect("speechSynthesis" in window).toBe(false);
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("lovable");
+    saveVoiceEnginePick("browser");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
+  });
+
+  it("still returns to the real voices on December 24 when the Lovable switch was not his own pick", () => {
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("lovable");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT)).toBe("elevenlabs");
   });
 
   it("moves a phone stuck on paid speech back to Free once, then respects a paid pick", () => {
     window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
-    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
+    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).not.toBe("elevenlabs");
     window.localStorage.setItem(VOICE_ENGINE_KEY, "elevenlabs");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("elevenlabs");
   });
 
   it("keeps a picked Lovable AI voice, including after the December 24 return date", () => {
-    expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
-    window.localStorage.setItem(VOICE_ENGINE_KEY, "lovable");
+    loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1);
+    saveVoiceEnginePick("lovable");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("lovable");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT + 1)).toBe("lovable");
   });
@@ -66,7 +74,8 @@ describe("free voice and speech cost rules", () => {
 
   it("returns once on December 24 to real voices at the half-price tier, then respects Free", () => {
     stubDeviceVoice();
-    window.localStorage.setItem(VOICE_ENGINE_KEY, "browser");
+    loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1);
+    saveVoiceEnginePick("browser");
     window.localStorage.setItem(SPEECH_MODEL_KEY, "original");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT - 1)).toBe("browser");
     expect(loadVoiceEngine(BRANDED_VOICE_RETURN_AT)).toBe("elevenlabs");

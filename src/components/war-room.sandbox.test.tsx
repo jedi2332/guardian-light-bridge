@@ -43,6 +43,7 @@ beforeEach(() => {
   localStorage.setItem("war-room:voices-on:v1", "1");
   // These checks exercise paid speech, which is now only ever an explicit pick.
   localStorage.setItem("war-room:voice-free-reset:2026-12-14", "done");
+  localStorage.setItem("war-room:voice-lovable-switch:2026-12-16", "done");
   localStorage.setItem("war-room:voice-engine:v1", "elevenlabs");
   localStorage.setItem("war-room:draft:v1", "Preserve this draft");
   localStorage.setItem(

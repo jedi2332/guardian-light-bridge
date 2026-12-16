@@ -105,7 +105,7 @@ export function FreeVoiceControls({
       await speakWithBrowser(persona, sample, controller.signal, preferences);
     } catch (error) {
       if (!controller.signal.aborted) {
-        setPreviewError(error instanceof Error && error.name !== "AbortError" ? "This screen stayed silent. The free voice needs the room opened in Chrome; nothing was charged." : "");
+        setPreviewError(error instanceof Error && error.name !== "AbortError" ? "This screen stayed silent, so the free voice can't play here. Pick Lovable AI voice to hear them on this screen; nothing was charged." : "");
       }
     } finally {
       if (previewAbortRef.current === controller) {
@@ -217,7 +217,7 @@ export function FreeVoiceControls({
       </div>
       <p role="status" className="rounded-md border border-border bg-card p-3 font-semibold text-foreground">
         {!browserVoiceAvailable() || (voicesChecked && !voices.length)
-          ? "This screen has no built-in voice, so nothing will play and no credits are used. Open the room's link in Chrome to hear the free voices."
+          ? "This screen has no built-in voice, so the free voice can't play here and no credits are used. Use the Lovable AI voice below to hear them on this screen."
           : voices.length
             ? `${voices.length} free phone voices found.`
             : "Looking for your phone's voices…"}

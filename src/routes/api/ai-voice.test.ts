@@ -30,6 +30,15 @@ describe("Lovable AI voice endpoint", () => {
     expect(generateSpeech.mock.calls[1]?.[0].generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe("Achird");
   });
 
+  it("uses a voice Jed picked for that speaker and refuses any other voice", async () => {
+    generateSpeech.mockResolvedValue({ blob: async () => new Blob(["RIFFxxxxWAVE"]) });
+    await post({ persona: "kaleb", text: "Hi", voice: "Charon" });
+    expect(generateSpeech.mock.calls[0]?.[0].generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe("Charon");
+    expect((await post({ persona: "kaleb", text: "Hi", voice: "Zephyr" })).status).toBe(400);
+    expect((await post({ persona: "irony", text: "Hi", voice: "NotAVoice" })).status).toBe(400);
+    expect(generateSpeech).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects other personas and empty text without spending credits", async () => {
     expect((await post({ persona: "vee", text: "Hi" })).status).toBe(400);
     const empty = await post({ persona: "irony", text: "  " });

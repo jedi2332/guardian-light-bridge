@@ -24,7 +24,8 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { FreeVoiceControls } from "@/components/free-voice-controls";
-import { AI_VOICE_PROVIDER, aiVoiceCachePrefix } from "@/lib/back-room/ai-voice";
+import { AI_VOICE_PROVIDER, aiVoiceCachePrefix, loadAiVoicePreferences } from "@/lib/back-room/ai-voice";
+import { AiVoiceControls } from "@/components/ai-voice-controls";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
@@ -47,6 +48,7 @@ import {
   VOICE_ENGINE_KEY,
   isVoiceEngine,
   loadVoiceEngine,
+  saveVoiceEnginePick,
   speakWithBrowser,
   type VoiceEngine,
 } from "@/lib/back-room/browser-voice";
@@ -365,7 +367,8 @@ async function getAiVoiceClip(
   signal?.throwIfAborted();
   const clean = cleanVoiceText(text);
   if (!clean) throw new Error("No speakable text");
-  const key = `${aiVoiceCachePrefix(persona)}:${await sha256Hex(clean)}`;
+  const voice = loadAiVoicePreferences()[persona];
+  const key = `${aiVoiceCachePrefix(persona, voice)}:${await sha256Hex(clean)}`;
   const cached = await readCachedVoiceClip(key);
   signal?.throwIfAborted();
   if (cached?.provider === AI_VOICE_PROVIDER) return cached;
@@ -374,7 +377,7 @@ async function getAiVoiceClip(
     const request: Promise<CachedVoiceClip> = fetch("/api/ai-voice", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ persona, text: clean }),
+      body: JSON.stringify({ persona, text: clean, voice }),
     })
       .then(async (res) => {
         if (!res.ok || res.headers.get("X-Voice-Available") === "false") {
@@ -622,7 +625,7 @@ export function WarRoom() {
   const changeVoiceEngine = (next: VoiceEngine) => {
     stopAllVoicePlayback();
     setAutoVoiceMessageId(null);
-    window.localStorage.setItem(VOICE_ENGINE_KEY, next);
+    saveVoiceEnginePick(next);
     setVoiceEngine(next);
   };
   const changeSpeechPreferences = (next: SpeechPreferences) => {
@@ -1046,6 +1049,12 @@ export function WarRoom() {
                     <p className="leading-relaxed text-foreground">
                       Speaks on every screen, including this one. Each reply it voices uses a small amount of Lovable credits, and no ElevenLabs credits. These are stand-in voices, not Sophie or Caleb. Turn Voices off to stop spending.
                     </p>
+                    <AiVoiceControls
+                      onChange={() => {
+                        stopAllVoicePlayback();
+                        setAutoVoiceMessageId(null);
+                      }}
+                    />
                   </div>
                 ) : (
                   <>
@@ -1995,7 +2004,7 @@ function PlayVoiceButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? "Stop" :
-    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — open the room in Chrome" : "Voice unavailable — retry") : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : "Voice unavailable — retry") : `Hear ${persona === "kaleb" ? "Kaleb" : "Irony"}`;
 
   return (
     <Button variant="ghost"
@@ -2377,7 +2386,7 @@ function PlayRoomButton({
   const label =
     state === "loading" ? "Loading…" :
     state === "playing" ? `Stop (${current ?? ""})` :
-    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — open the room in Chrome" : "Voice unavailable — retry Room") :
+    state === "error" ? (loadVoiceEngine() === "browser" ? "No free voice on this screen — pick Lovable AI under Voice" : "Voice unavailable — retry Room") :
     "▶ Play the Room";
 
   return (

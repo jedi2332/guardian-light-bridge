@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { generateSpeech } from "@lovable.dev/ai-gateway";
-import { AI_VOICE_NAMES, AI_VOICE_PROVIDER, cleanSpeechText, isAiVoicePersona } from "@/lib/back-room/ai-voice";
+import { AI_VOICE_NAMES, AI_VOICE_PROVIDER, cleanSpeechText, isAiVoiceName, isAiVoicePersona } from "@/lib/back-room/ai-voice";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -18,9 +18,9 @@ export const Route = createFileRoute("/api/ai-voice")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        let body: { persona?: unknown; text?: unknown };
+        let body: { persona?: unknown; text?: unknown; voice?: unknown };
         try {
-          body = (await request.json()) as { persona?: unknown; text?: unknown };
+          body = (await request.json()) as { persona?: unknown; text?: unknown; voice?: unknown };
         } catch {
           return new Response("Speech request could not be processed", { status: 400, headers: NO_STORE });
         }
@@ -30,6 +30,11 @@ export const Route = createFileRoute("/api/ai-voice")({
         if (!isAiVoicePersona(body.persona)) {
           return new Response("Voice not wired for this persona", { status: 400, headers: NO_STORE });
         }
+        // Only a voice listed for this speaker is accepted; none means the starting voice.
+        if (body.voice !== undefined && !isAiVoiceName(body.persona, body.voice)) {
+          return new Response("Unsupported voice", { status: 400, headers: NO_STORE });
+        }
+        const voiceName = isAiVoiceName(body.persona, body.voice) ? body.voice : AI_VOICE_NAMES[body.persona];
         const clean = cleanSpeechText(body.text);
         if (!clean) return new Response("No speakable text", { status: 400, headers: NO_STORE });
         try {
@@ -41,7 +46,7 @@ export const Route = createFileRoute("/api/ai-voice")({
               responseModalities: ["AUDIO"],
               speechConfig: {
                 languageCode: "en-US",
-                voiceConfig: { prebuiltVoiceConfig: { voiceName: AI_VOICE_NAMES[body.persona] } },
+                voiceConfig: { prebuiltVoiceConfig: { voiceName }  },
               },
             },
           });
