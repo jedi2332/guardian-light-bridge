@@ -2,7 +2,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
-import { Anchor, Check, ChevronDown, Copy, Download, Eye, FileText, Flame, Link2, Menu as MenuIcon, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Anchor, Brain, Check, ChevronDown, Copy, Download, Eye, FileText, Flame, Link2, Menu as MenuIcon, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -26,6 +26,14 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { FreeVoiceControls } from "@/components/free-voice-controls";
 import { AI_VOICE_PROVIDER, aiVoiceCachePrefix, loadAiVoicePreferences } from "@/lib/back-room/ai-voice";
 import { AiVoiceControls } from "@/components/ai-voice-controls";
+import { MemoryPanel } from "@/components/memory-panel";
+import {
+  loadRoomMemory,
+  ROOM_MEMORY_SEEN_KEY,
+  sanitizeMemoryNotes,
+  saveRoomMemory,
+  type MemoryTurn,
+} from "@/lib/back-room/room-memory";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
@@ -490,7 +498,23 @@ function formatChatForCopy(messages: UIMessage[]): string {
 // Gateway 413 guard: cap outbound payload so a giant paste (or long history)
 // never overloads the upstream. Keep the last N turns, cap per-part and total
 // text, and drop huge inline data-URL file parts.
-const MAX_HISTORY_MESSAGES = 12;
+// Older messages are carried by the room memory notes instead of being resent.
+const MAX_HISTORY_MESSAGES = 30;
+
+/** Plain text of the given messages, for the memory update only. */
+function memoryTurns(messages: UIMessage[], perTurnChars: number): MemoryTurn[] {
+  const turns: MemoryTurn[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" && message.role !== "assistant") continue;
+    const text = message.parts
+      .map((part) => (part.type === "text" ? part.text : ""))
+      .join("\n")
+      .trim()
+      .slice(0, perTurnChars);
+    if (text) turns.push({ role: message.role, text });
+  }
+  return turns;
+}
 const MAX_TEXT_PART_CHARS = 40_000;
 const MAX_TOTAL_CHARS = 120_000;
 const TRUNCATION_NOTICE = "\n\n…[trimmed to keep the gateway from choking]";
@@ -649,6 +673,19 @@ export function WarRoom() {
   const [copied, setCopied] = useState(false);
   const [shared, setShared] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
+  // What Kaleb and Irony remember between conversations; kept in this browser.
+  const [showMemory, setShowMemory] = useState(false);
+  const [memoryNotes, setMemoryNotes] = useState<string[]>([]);
+  const memoryRef = useRef<string[]>([]);
+  const memoryQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const changeMemory = (next: string[]) => {
+    memoryRef.current = saveRoomMemory(next);
+    setMemoryNotes(memoryRef.current);
+  };
+  useEffect(() => {
+    memoryRef.current = loadRoomMemory();
+    setMemoryNotes(memoryRef.current);
+  }, []);
   const [lastPayload, setLastPayload] = useState<SendPayload | null>(null);
   const [voicesOn, setVoicesOn] = useState<boolean>(() => loadVoicePreference());
   // Load the engine first: Jed's approved post-reset return also restores Turbo.
@@ -713,6 +750,7 @@ export function WarRoom() {
             ...body,
             messages: trimForGateway(messages as UIMessage[]),
             persona: personaRef.current,
+            memory: memoryRef.current,
           },
         }),
       }),
@@ -810,6 +848,45 @@ export function WarRoom() {
     spokenAssistantIdsRef.current.add(latestAssistantMessageId);
     setAutoVoiceMessageId(latestAssistantMessageId);
   }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn]);
+
+  // After each finished reply, ask the server to fold anything lasting Jed said
+  // into the memory notes. The first run catches up on the chat already saved.
+  useEffect(() => {
+    if (typeof window === "undefined" || !persistenceReady) return;
+    if (status !== "ready" || !latestAssistantMessageId) return;
+    const seen = window.localStorage.getItem(ROOM_MEMORY_SEEN_KEY);
+    if (seen === latestAssistantMessageId) return;
+    try {
+      window.localStorage.setItem(ROOM_MEMORY_SEEN_KEY, latestAssistantMessageId);
+    } catch {
+      return; // without the marker every reload would repeat the update
+    }
+    // A reply the server held back is never remembered.
+    if (guardianRun?.replyId === latestAssistantMessageId && guardianRun.result !== "released") return;
+    const all = messagesRef.current;
+    let lastUser = all.length - 1;
+    while (lastUser > 0 && all[lastUser]?.role !== "user") lastUser--;
+    const turns = seen === null ? memoryTurns(all, 1_500).slice(-60) : memoryTurns(all.slice(lastUser), 6_000);
+    if (!turns.some((turn) => turn.role === "user")) return;
+    memoryQueueRef.current = memoryQueueRef.current.then(async () => {
+      const sent = memoryRef.current;
+      try {
+        const response = await fetch("/api/memory", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notes: sent, turns }),
+        });
+        if (!response.ok) return;
+        const result = (await response.json()) as { updated?: unknown; notes?: unknown };
+        // Skip if Jed edited the notes himself while this was running.
+        if (result.updated !== true || memoryRef.current !== sent) return;
+        memoryRef.current = saveRoomMemory(sanitizeMemoryNotes(result.notes));
+        setMemoryNotes(memoryRef.current);
+      } catch {
+        /* memory stays as it was; the chat is unaffected */
+      }
+    });
+  }, [guardianRun, latestAssistantMessageId, persistenceReady, status]);
 
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
   useEffect(() => {
@@ -987,7 +1064,7 @@ export function WarRoom() {
   const clearRoom = async () => {
     if (typeof window === "undefined") return;
     const ok = window.confirm(
-      "Wipe the whole War Room chat? This can't be undone."
+      "Wipe the whole War Room chat? This can't be undone. What Kaleb and Irony remember about you stays."
     );
     if (!ok) return;
     setMessages([]);
@@ -1003,6 +1080,9 @@ export function WarRoom() {
       <OtherAddressNotice empty={messages.length === 0} />
       {showPrompt && (
         <SystemPromptViewer persona={persona} lastPayload={lastPayload} onClose={() => setShowPrompt(false)} />
+      )}
+      {showMemory && (
+        <MemoryPanel notes={memoryNotes} onChange={changeMemory} onClose={() => setShowMemory(false)} />
       )}
       {/* Header */}
       <header ref={headerRef} className="relative z-40 border-b border-border/60 bg-card/40 backdrop-blur-xl">
@@ -1163,6 +1243,17 @@ export function WarRoom() {
               >
                 <Eye className="h-4 w-4" />
                 What they see
+              </Button>
+              <Button variant="ghost"
+                onClick={() => {
+                  closeHeaderMenus();
+                  setShowMemory(true);
+                }}
+                className="flex h-auto min-h-12 w-full items-center justify-start gap-2 rounded-md px-3 py-2 text-sm font-normal text-foreground hover:bg-muted hover:text-foreground"
+                aria-label="Show what the AI remembers"
+              >
+                <Brain className="h-4 w-4" />
+                What they remember{memoryNotes.length > 0 ? ` (${memoryNotes.length})` : ""}
               </Button>
               <Button variant="ghost"
                 onClick={async () => {

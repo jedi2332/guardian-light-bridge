@@ -1,3 +1,6 @@
+/* oxlint-disable unicorn/no-abusive-eslint-disable */
+/* oxlint-disable */
+/* eslint-disable */
 export type { GeneratedModelsBySurface } from "@lovable.dev/ai-gateway";
 
 declare namespace ModelContract_6b3d63b910b1123d {
@@ -5,7 +8,6 @@ export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        
         AudioResponse: Blob;
         GatewayErrorResponse: {
             error: {
@@ -30,7 +32,6 @@ export interface components {
             text: string | null;
         };
         Native_PrebuiltVoiceConfig: {
-            
             voiceName?: "Kore" | "Puck" | "Sulafat" | "Achernar" | "Achird" | "Algenib" | "Algieba" | "Alnilam" | "Aoede" | "Autonoe" | "Callirrhoe" | "Charon" | "Despina" | "Enceladus" | "Erinome" | "Fenrir" | "Gacrux" | "Iapetus" | "Laomedeia" | "Leda" | "Orus" | "Pulcherrima" | "Rasalgethi" | "Sadachbia" | "Sadaltager" | "Schedar" | "Umbriel" | "Vindemiatrix" | "Zephyr" | "Zubenelgenubi" | null;
         };
         Native_SpeakerVoiceConfig: {
@@ -48,12 +49,10 @@ export interface components {
         };
         Native_VoiceConfig: {
             prebuiltVoiceConfig?: components["schemas"]["Native_PrebuiltVoiceConfig"] | null;
-            
             voice?: string | null;
         };
         NativeContent: {
             parts: components["schemas"]["Native_Part"][];
-            
             role: "user" | "model";
         };
         NativeGenerationConfig: {
@@ -63,10 +62,8 @@ export interface components {
         };
         SpeechEvent: {
             audio: string;
-            
             type: "speech.audio.delta";
         } | {
-            
             type: "speech.audio.done";
             usage?: {
                 input_tokens: number;
@@ -76,7 +73,6 @@ export interface components {
         SpeechRequest: {
             contents: components["schemas"]["NativeContent"][];
             generationConfig?: components["schemas"]["NativeGenerationConfig"];
-            
             model: "google/gemini-3.8-flash-tts";
             stream_format?: ("audio" | "sse") | null;
             user?: string;

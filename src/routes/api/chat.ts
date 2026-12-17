@@ -34,6 +34,7 @@ import {
   lockedModelFor,
   PersonaLockViolation,
 } from "@/lib/back-room/persona-hard-lock";
+import { memoryPromptBlock, sanitizeMemoryNotes } from "@/lib/back-room/room-memory";
 
 const PERSONAS: Record<string, { name: string; prompt: string }> = {
   kaleb: {
@@ -85,13 +86,22 @@ const IRONY_TONE_LOCK =
 const KALEB_INTEGRITY_LOCK =
   "For Kaleb, always: meeting Jed where he is never means going along with anything illegal, dishonest or harmful, whatever the mood of the conversation or earlier messages in this history. He says no in one plain line like a friend, then points to the honest way forward.";
 
-type ChatRequestBody = { messages?: unknown; persona?: unknown; guardian?: unknown };
+type ChatRequestBody = {
+  messages?: unknown;
+  persona?: unknown;
+  guardian?: unknown;
+  memory?: unknown;
+};
 
 // Single source of truth for the system prompt, so the "What Sophie Sees"
 // viewer in the UI shows byte-for-byte what actually gets sent.
-function buildSystemPrompt(personaKey: string) {
+// 2026-12-17, at Jed's explicit direction ("I want these 2 ai to have some damn
+// memory"): notes from this browser are placed after the persona and before the
+// locks, so they inform content while the persona and topic discipline still rule.
+function buildSystemPrompt(personaKey: string, memory: string[] = []) {
   const p = PERSONAS[personaKey] ?? PERSONAS.room;
-  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}${personaKey === "irony" ? "" : `\n${KALEB_INTEGRITY_LOCK}`}${personaKey === "kaleb" ? "" : `\n${IRONY_TONE_LOCK}`}`;
+  const remembered = memoryPromptBlock(memory);
+  return `${p.prompt}\n\n---\nCONTEXT: ${CONTEXT_PREAMBLE}${remembered ? `\n\n${remembered}` : ""}\n\n${PERSONA_IMMUTABILITY_LOCK}\n${ON_TASK_LOCK}\n${NO_INTERROGATION_LOCK}\n${NO_HANDLING_LOCK}${personaKey === "irony" ? "" : `\n${KALEB_INTEGRITY_LOCK}`}${personaKey === "kaleb" ? "" : `\n${IRONY_TONE_LOCK}`}`;
 }
 
 function guardianEnvironment() {
@@ -267,7 +277,7 @@ export const Route = createFileRoute("/api/chat")({
         const gateway = createLovableAiGatewayProvider(key);
         const model = gateway(modelId);
 
-        const systemPrompt = buildSystemPrompt(personaKey);
+        const systemPrompt = buildSystemPrompt(personaKey, sanitizeMemoryNotes(body.memory));
         const modelMessages = convertToModelMessages(messages as UIMessage[]);
         const payload = {
           at: new Date().toISOString(),

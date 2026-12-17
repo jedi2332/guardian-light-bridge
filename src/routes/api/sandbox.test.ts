@@ -322,3 +322,27 @@ describe("explicit voice and model selection", () => {
     expect(mock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("room memory in chat", () => {
+  const ask = (memory?: unknown) =>
+    chat.POST(
+      post("/api/chat", {
+        persona: "room",
+        ...(memory === undefined ? {} : { memory }),
+        messages: [{ id: "memory-test", role: "user", parts: [{ type: "text", text: "Morning." }] }],
+      }),
+    );
+
+  it("gives Kaleb and Irony what they remember, and nothing extra when there is no memory", async () => {
+    vi.stubEnv("LOVABLE_API_KEY", "mock-test-key");
+    vi.mocked(streamText).mockClear();
+    await ask(["Jed has two kids."]);
+    await ask();
+    await ask("not a list");
+    const systems = vi.mocked(streamText).mock.calls.map((call) => String(call[0].system));
+    expect(systems[0]).toContain("never a first meeting");
+    expect(systems[0]).toContain("- Jed has two kids.");
+    expect(systems[1]).not.toContain("WHAT YOU ALREADY KNOW");
+    expect(systems[2]).not.toContain("WHAT YOU ALREADY KNOW");
+  });
+});

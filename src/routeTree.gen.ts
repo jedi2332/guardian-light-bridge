@@ -14,6 +14,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiAiVoiceRouteImport } from './routes/api/ai-voice'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiClipLinkRouteImport } from './routes/api/clip-link'
+import { Route as ApiMemoryRouteImport } from './routes/api/memory'
 import { Route as ApiTtsRouteImport } from './routes/api/tts'
 
 const Char91indexChar93Route = Char91indexChar93RouteImport.update({
@@ -41,6 +42,11 @@ const ApiClipLinkRoute = ApiClipLinkRouteImport.update({
   path: '/api/clip-link',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMemoryRoute = ApiMemoryRouteImport.update({
+  id: '/api/memory',
+  path: '/api/memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTtsRoute = ApiTtsRouteImport.update({
   id: '/api/tts',
   path: '/api/tts',
@@ -53,6 +59,7 @@ export interface FileRoutesByFullPath {
   '/api/ai-voice': typeof ApiAiVoiceRoute
   '/api/chat': typeof ApiChatRoute
   '/api/clip-link': typeof ApiClipLinkRoute
+  '/api/memory': typeof ApiMemoryRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRoutesByTo {
@@ -61,6 +68,7 @@ export interface FileRoutesByTo {
   '/api/ai-voice': typeof ApiAiVoiceRoute
   '/api/chat': typeof ApiChatRoute
   '/api/clip-link': typeof ApiClipLinkRoute
+  '/api/memory': typeof ApiMemoryRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRoutesById {
@@ -70,6 +78,7 @@ export interface FileRoutesById {
   '/api/ai-voice': typeof ApiAiVoiceRoute
   '/api/chat': typeof ApiChatRoute
   '/api/clip-link': typeof ApiClipLinkRoute
+  '/api/memory': typeof ApiMemoryRoute
   '/api/tts': typeof ApiTtsRoute
 }
 export interface FileRouteTypes {
@@ -80,6 +89,7 @@ export interface FileRouteTypes {
     | '/api/ai-voice'
     | '/api/chat'
     | '/api/clip-link'
+    | '/api/memory'
     | '/api/tts'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -88,6 +98,7 @@ export interface FileRouteTypes {
     | '/api/ai-voice'
     | '/api/chat'
     | '/api/clip-link'
+    | '/api/memory'
     | '/api/tts'
   id:
     | '__root__'
@@ -96,6 +107,7 @@ export interface FileRouteTypes {
     | '/api/ai-voice'
     | '/api/chat'
     | '/api/clip-link'
+    | '/api/memory'
     | '/api/tts'
   fileRoutesById: FileRoutesById
 }
@@ -105,6 +117,7 @@ export interface RootRouteChildren {
   ApiAiVoiceRoute: typeof ApiAiVoiceRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiClipLinkRoute: typeof ApiClipLinkRoute
+  ApiMemoryRoute: typeof ApiMemoryRoute
   ApiTtsRoute: typeof ApiTtsRoute
 }
 
@@ -145,6 +158,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiClipLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/memory': {
+      id: '/api/memory'
+      path: '/api/memory'
+      fullPath: '/api/memory'
+      preLoaderRoute: typeof ApiMemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/tts': {
       id: '/api/tts'
       path: '/api/tts'
@@ -161,6 +181,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiVoiceRoute: ApiAiVoiceRoute,
   ApiChatRoute: ApiChatRoute,
   ApiClipLinkRoute: ApiClipLinkRoute,
+  ApiMemoryRoute: ApiMemoryRoute,
   ApiTtsRoute: ApiTtsRoute,
 }
 export const routeTree = rootRouteImport

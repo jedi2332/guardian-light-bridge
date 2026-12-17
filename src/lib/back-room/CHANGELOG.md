@@ -142,3 +142,11 @@ Format:
   for Kaleb solo and the two-voice room. Irony's prompt and hash unchanged;
   model unchanged. No prompt can guarantee every reply. — Jed: "I think he'd
   help me rob a bank right now and I don't like that." — Jed + Lovable agent.
+
+## 2026-12-17 — Room memory added to the stack
+Jed: "I want these 2 ai to have some damn memory.. it's like a meeting for the first time."
+- Cause: the room resent only the last 12 messages and nothing carried over after Clear chat.
+- `chat.ts` now accepts `memory` (sanitized notes) and places `memoryPromptBlock()` after the persona and context, before the locks. No persona snapshot or hash changed.
+- Notes live in the browser (`war-room:memory:v1`); `/api/memory` updates them after each reply and stores nothing.
+- History window raised to 30 messages.
+
