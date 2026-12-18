@@ -25,6 +25,26 @@ export type GuardianRun = GuardianPolicy & {
   result: "observed" | "input_blocked" | "output_blocked" | "released" | "provider_failed";
 };
 
+// 2026-12-18, at Jed's direction: the local prototype is OFF unless the server
+// sets this variable to exactly "true". Nothing the browser sends can turn it on.
+export const GUARDIAN_SWITCH_ENV = "GUARDIAN_GATEWAY_ENABLED";
+export function guardianGatewayEnabled(value: string | undefined): boolean {
+  return value === "true";
+}
+// The centralized Guardian Gateway service has never been wired to this app.
+export type GuardianStatus = {
+  enabled: boolean;
+  status: "disabled" | "local_prototype";
+  centralizedGateway: "not_connected";
+};
+export function guardianStatus(enabled: boolean): GuardianStatus {
+  return {
+    enabled,
+    status: enabled ? "local_prototype" : "disabled",
+    centralizedGateway: "not_connected",
+  };
+}
+
 export class GuardianPolicyError extends Error {
   constructor(
     public status: number,

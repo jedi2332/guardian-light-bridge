@@ -39,6 +39,7 @@ const post = (path: string, body: unknown) => ({
   request: new Request(`http://localhost${path}`, { method: "POST", body: JSON.stringify(body) }),
 });
 beforeEach(() => {
+  vi.stubEnv("GUARDIAN_GATEWAY_ENABLED", "true");
   vi.stubEnv("GUARDIAN_MODE", "observe");
 });
 afterEach(() => {

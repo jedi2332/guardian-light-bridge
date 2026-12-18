@@ -9,6 +9,8 @@ import { createGuardianIncident } from "@/lib/guardian-evidence";
 import {
   applyGuardianMode,
   guardianCapabilities,
+  guardianGatewayEnabled,
+  guardianStatus,
   resolveGuardianPolicy,
   GuardianPolicyError,
   type GuardianRun,
@@ -112,6 +114,11 @@ function guardianEnvironment() {
   };
 }
 
+// Server-only switch, default off. Never read from the request.
+function guardianOn() {
+  return guardianGatewayEnabled(process.env.GUARDIAN_GATEWAY_ENABLED);
+}
+
 function gatedGuardianResponse(
   run: GuardianRun,
   trace: GuardianTrace,
@@ -154,10 +161,18 @@ export const Route = createFileRoute("/api/chat")({
         // Transparency endpoint: returns the exact system prompt for a persona.
         const url = new URL(request.url);
         if (url.searchParams.get("guardian") === "capabilities") {
-          try {
-            return Response.json(guardianCapabilities(guardianEnvironment()), {
+          if (!guardianOn()) {
+            return Response.json(guardianStatus(false), {
               headers: { "Cache-Control": "no-store" },
             });
+          }
+          try {
+            return Response.json(
+              { ...guardianStatus(true), ...guardianCapabilities(guardianEnvironment()) },
+              {
+                headers: { "Cache-Control": "no-store" },
+              },
+            );
           } catch {
             return new Response("Guardian server policy is unavailable.", {
               status: 503,
@@ -196,9 +211,14 @@ export const Route = createFileRoute("/api/chat")({
           });
         }
         const { messages, persona } = body;
+        // Off (the default): no policy, no input check, no output check, and
+        // none of the Guardian rejections below can be returned.
+        const enabled = guardianOn();
         let policy;
         try {
-          policy = resolveGuardianPolicy(body.guardian, guardianEnvironment());
+          policy = enabled
+            ? resolveGuardianPolicy(body.guardian, guardianEnvironment())
+            : undefined;
         } catch (error) {
           const status = error instanceof GuardianPolicyError ? error.status : 503;
           return new Response("Guardian policy selection could not be approved.", {
@@ -213,13 +233,17 @@ export const Route = createFileRoute("/api/chat")({
           });
         }
         // Guardian prototype runs before any provider call. No content is logged.
-        const guardian = applyGuardianMode(inspectGuardianInput(messages, policy), policy.mode);
-        flight.record(
-          "input_checked",
-          guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok",
-          guardian.ruleIds,
-        );
-        if (guardian.action === "block") {
+        const guardian = policy
+          ? applyGuardianMode(inspectGuardianInput(messages, policy), policy.mode)
+          : undefined;
+        if (guardian) {
+          flight.record(
+            "input_checked",
+            guardian.action === "block" ? "blocked" : guardian.action === "flag" ? "flag" : "ok",
+            guardian.ruleIds,
+          );
+        }
+        if (policy && guardian?.action === "block") {
           if (policy.mode === "enforce") {
             flight.record("request_blocked", "blocked", guardian.ruleIds);
             return gatedGuardianResponse(
@@ -288,7 +312,7 @@ export const Route = createFileRoute("/api/chat")({
         };
 
         flight.record("provider_started");
-        if (policy.mode === "enforce") {
+        if (policy && guardian && policy.mode === "enforce") {
           try {
             const generated = await generateText({
               model,
@@ -356,22 +380,30 @@ export const Route = createFileRoute("/api/chat")({
             onError: () => "Chat unavailable. Your saved text is unchanged.",
             execute: ({ writer }) => {
               flight.record("response_stream_started");
-              writer.write({
-                type: "data-guardian-trace",
-                data: flight.snapshot(),
-                transient: true,
-              });
-              writer.write({
-                type: "data-guardian-incident",
-                data: createGuardianIncident(flight.snapshot(), [guardian]),
-                transient: true,
-              });
-              writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
-              writer.write({
-                type: "data-guardian-mode",
-                data: { ...policy, result: "observed" },
-                transient: true,
-              });
+              if (policy && guardian) {
+                writer.write({
+                  type: "data-guardian-trace",
+                  data: flight.snapshot(),
+                  transient: true,
+                });
+                writer.write({
+                  type: "data-guardian-incident",
+                  data: createGuardianIncident(flight.snapshot(), [guardian]),
+                  transient: true,
+                });
+                writer.write({ type: "data-guardian-decision", data: guardian, transient: true });
+                writer.write({
+                  type: "data-guardian-mode",
+                  data: { ...policy, result: "observed" },
+                  transient: true,
+                });
+              } else {
+                writer.write({
+                  type: "data-guardian-status",
+                  data: guardianStatus(false),
+                  transient: true,
+                });
+              }
               writer.write({ type: "data-send-payload", data: payload, transient: true });
               writer.merge(
                 result.toUIMessageStream({

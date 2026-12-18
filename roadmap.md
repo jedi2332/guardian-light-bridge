@@ -27,3 +27,4 @@
 - [x] MP3 save link now ready before the tap (Vocal Pop order). Real ElevenLabs clip downloaded in a simulated Android phone inside an embedded cross-origin window: exact ID3 MP3, dated filename, no errors. 38 tests pass. Samsung hardware not exercised; nothing published.
 - [x] Free phone voice and Lovable AI voice read the whole reply (no 2,500-character cap); ElevenLabs keeps its cap. Two checks pass; not heard on Jed's phone.
 - [x] Room memory: Kaleb and Irony carry notes about Jed between chats (browser-only notes, sent with each message, updated after each reply, editable under the menu); history window raised from 12 to 30 messages. Real save-then-recall tried once; not tried on Jed's phone.
+- [x] Local Guardian prototype behind a server-only switch (`GUARDIAN_GATEWAY_ENABLED`), off by default pending reconfiguration; menu shows OFF / central Gateway not connected. Checks updated but NOT run, at Jed's request.

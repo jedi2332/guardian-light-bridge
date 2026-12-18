@@ -24,3 +24,10 @@ Branch-only experiment. Not a connection to the centralized Guardian Gateway ser
 - The existing AI gateway is unchanged.
 - Rule-based flags have false positives and do not establish surveillance or wrongdoing.
 - Enforce buffers one bounded reply before review and releases only reviewed text or a fixed notice. Observe preserves normal streaming. Neither mode is universal prompt-safety detection or verified production authorization.
+
+## Server switch (2026-12-18) — OFF by default
+- `GUARDIAN_GATEWAY_ENABLED` is read on the server only. Anything other than the exact value `true` means off; the browser's `guardian` selection cannot turn it on.
+- Off: `/api/chat` skips policy resolution, `inspectGuardianInput`/`applyGuardianMode`, and `inspectGuardianOutput`/enforcement. It cannot return the Guardian 400/403/413/503 responses or the fixed block notices; replies stream normally. A single transient `data-guardian-status` part reports `{ enabled: false, status: "disabled", centralizedGateway: "not_connected" }`.
+- `GET /api/chat?guardian=capabilities` reports the same status; the room's menu shows it. The centralized Gateway is reported as not connected in both states.
+- To turn the local prototype back on later: set the server variable `GUARDIAN_GATEWAY_ENABLED=true` (with `GUARDIAN_MODE`, `GUARDIAN_MIN_LEVEL`, `GUARDIAN_APPROVED_ROOMS` as before). No code was removed.
+- With the switch off, the prototype's message-count and text-size limits are also off.

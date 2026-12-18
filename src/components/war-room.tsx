@@ -1,6 +1,6 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown } from "streamdown";
 import { Anchor, Brain, Check, ChevronDown, Copy, Download, Eye, FileText, Flame, Link2, Menu as MenuIcon, Mic, MicOff, Paperclip, Sparkles, Trash2, Upload, Users, Volume2, VolumeX, X } from "lucide-react";
 import {
@@ -39,7 +39,7 @@ import { Button } from "@/components/ui/button";
 import { isSendPayload, type SendPayload } from "@/lib/back-room/send-payload";
 import { downloadBlob, downloadFromUrl, downloadText } from "@/lib/downloadFile";
 import { mergeSavedMessages } from "@/lib/room-recovery";
-import type { GuardianRun } from "@/lib/guardian-controls";
+import type { GuardianRun, GuardianStatus } from "@/lib/guardian-controls";
 import { playRoomAudio, primeRoomAudio } from "@/lib/back-room/room-audio";
 import {
   CALEB_VOICE_KEY,
@@ -759,6 +759,25 @@ export function WarRoom() {
 
   // Retain server release status only to avoid voicing a blocked reply.
   const [guardianRun, setGuardianRun] = useState<GuardianRun | null>(null);
+  // Read from the server when the menu opens; the browser cannot change it.
+  const [guardianState, setGuardianState] = useState<GuardianStatus | "unknown" | null>(null);
+  const loadGuardianState = useCallback(() => {
+    fetch("/api/chat?guardian=capabilities", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d: unknown) => {
+        const enabled = (d as { enabled?: unknown } | null)?.enabled;
+        setGuardianState(
+          typeof enabled === "boolean"
+            ? {
+                enabled,
+                status: enabled ? "local_prototype" : "disabled",
+                centralizedGateway: "not_connected",
+              }
+            : "unknown",
+        );
+      })
+      .catch(() => setGuardianState("unknown"));
+  }, []);
   const { messages, sendMessage, status, setMessages, error } = useChat({
     id: "war-room",
     messages: initialRef.current,
@@ -1225,7 +1244,12 @@ export function WarRoom() {
                 )}
             </div>
           </details>
-          <details className="relative shrink-0">
+          <details
+            className="relative shrink-0"
+            onToggle={(e) => {
+              if (e.currentTarget.open) loadGuardianState();
+            }}
+          >
             <summary
               aria-label="More room tools"
               className="flex h-12 w-12 cursor-pointer list-none items-center justify-center rounded-md border border-border/70 text-foreground [&::-webkit-details-marker]:hidden"
@@ -1321,6 +1345,19 @@ export function WarRoom() {
                 <Trash2 className="h-4 w-4" />
                 Clear chat
               </Button>
+              <p
+                role="status"
+                data-testid="guardian-status"
+                className="border-t border-border/60 px-3 py-2 text-xs text-foreground"
+              >
+                {guardianState === null
+                  ? "Guardian check: reading…"
+                  : guardianState === "unknown"
+                    ? "Guardian check: status unavailable. Central Gateway: not connected."
+                    : guardianState.enabled
+                      ? "Guardian check: ON (local test rules only). Central Gateway: not connected."
+                      : "Guardian check: OFF — nothing is being blocked. Central Gateway: not connected."}
+              </p>
             </div>
           </details>
         </div>
