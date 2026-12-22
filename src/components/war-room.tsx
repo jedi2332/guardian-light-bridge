@@ -30,7 +30,9 @@ import { MemoryPanel } from "@/components/memory-panel";
 import {
   loadRoomMemory,
   ROOM_MEMORY_SEEN_KEY,
-  sanitizeMemoryNotes,
+  applyMemoryChanges,
+  memoryUpdateDue,
+  sanitizeMemoryChanges,
   saveRoomMemory,
   type MemoryTurn,
 } from "@/lib/back-room/room-memory";
@@ -501,8 +503,11 @@ function formatChatForCopy(messages: UIMessage[]): string {
 // Older messages are carried by the room memory notes instead of being resent.
 const MAX_HISTORY_MESSAGES = 30;
 
-/** Plain text of the given messages, for the memory update only. */
-function memoryTurns(messages: UIMessage[], perTurnChars: number): MemoryTurn[] {
+/**
+ * Plain text of the given messages, for the memory update only. Replies are
+ * kept short: they are only there so Jed's answers make sense.
+ */
+function memoryTurns(messages: UIMessage[]): MemoryTurn[] {
   const turns: MemoryTurn[] = [];
   for (const message of messages) {
     if (message.role !== "user" && message.role !== "assistant") continue;
@@ -510,10 +515,10 @@ function memoryTurns(messages: UIMessage[], perTurnChars: number): MemoryTurn[] 
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("\n")
       .trim()
-      .slice(0, perTurnChars);
+      .slice(0, message.role === "user" ? 3_000 : 400);
     if (text) turns.push({ role: message.role, text });
   }
-  return turns;
+  return turns.slice(-60);
 }
 const MAX_TEXT_PART_CHARS = 40_000;
 const MAX_TOTAL_CHARS = 120_000;
@@ -868,25 +873,16 @@ export function WarRoom() {
     setAutoVoiceMessageId(latestAssistantMessageId);
   }, [latestAssistantMessageId, messages, persistenceReady, status, voicesOn]);
 
-  // After each finished reply, ask the server to fold anything lasting Jed said
-  // into the memory notes. The first run catches up on the chat already saved.
-  useEffect(() => {
-    if (typeof window === "undefined" || !persistenceReady) return;
-    if (status !== "ready" || !latestAssistantMessageId) return;
-    const seen = window.localStorage.getItem(ROOM_MEMORY_SEEN_KEY);
-    if (seen === latestAssistantMessageId) return;
-    try {
-      window.localStorage.setItem(ROOM_MEMORY_SEEN_KEY, latestAssistantMessageId);
-    } catch {
-      return; // without the marker every reload would repeat the update
-    }
-    // A reply the server held back is never remembered.
-    if (guardianRun?.replyId === latestAssistantMessageId && guardianRun.result !== "released") return;
+  // The messages not yet folded into the memory notes. A reply the server held
+  // back is never remembered.
+  const heldReplyIdsRef = useRef(new Set<string>());
+  const pendingMemoryTurns = (): MemoryTurn[] => {
     const all = messagesRef.current;
-    let lastUser = all.length - 1;
-    while (lastUser > 0 && all[lastUser]?.role !== "user") lastUser--;
-    const turns = seen === null ? memoryTurns(all, 1_500).slice(-60) : memoryTurns(all.slice(lastUser), 6_000);
-    if (!turns.some((turn) => turn.role === "user")) return;
+    const seen = window.localStorage.getItem(ROOM_MEMORY_SEEN_KEY);
+    const seenIndex = seen === null ? -1 : all.findIndex((message) => message.id === seen);
+    return memoryTurns(all.slice(seenIndex + 1).filter((message) => !heldReplyIdsRef.current.has(message.id)));
+  };
+  const updateMemory = (turns: MemoryTurn[]) => {
     memoryQueueRef.current = memoryQueueRef.current.then(async () => {
       const sent = memoryRef.current;
       try {
@@ -896,15 +892,37 @@ export function WarRoom() {
           body: JSON.stringify({ notes: sent, turns }),
         });
         if (!response.ok) return;
-        const result = (await response.json()) as { updated?: unknown; notes?: unknown };
+        const result = (await response.json()) as { updated?: unknown; changes?: unknown };
         // Skip if Jed edited the notes himself while this was running.
         if (result.updated !== true || memoryRef.current !== sent) return;
-        memoryRef.current = saveRoomMemory(sanitizeMemoryNotes(result.notes));
+        memoryRef.current = saveRoomMemory(
+          applyMemoryChanges(sent, sanitizeMemoryChanges(result.changes, sent.length)),
+        );
         setMemoryNotes(memoryRef.current);
       } catch {
         /* memory stays as it was; the chat is unaffected */
       }
     });
+  };
+
+  // Fold anything lasting Jed said into the memory notes, but only once a few
+  // new messages from him have piled up or he asked for something to be
+  // remembered: each update is a paid AI call.
+  useEffect(() => {
+    if (typeof window === "undefined" || !persistenceReady) return;
+    if (status !== "ready" || !latestAssistantMessageId) return;
+    if (window.localStorage.getItem(ROOM_MEMORY_SEEN_KEY) === latestAssistantMessageId) return;
+    if (guardianRun?.replyId === latestAssistantMessageId && guardianRun.result !== "released") {
+      heldReplyIdsRef.current.add(latestAssistantMessageId);
+    }
+    const turns = pendingMemoryTurns();
+    if (!memoryUpdateDue(turns.filter((turn) => turn.role === "user").map((turn) => turn.text))) return;
+    try {
+      window.localStorage.setItem(ROOM_MEMORY_SEEN_KEY, latestAssistantMessageId);
+    } catch {
+      return; // without the marker every reload would repeat the update
+    }
+    updateMemory(turns);
   }, [guardianRun, latestAssistantMessageId, persistenceReady, status]);
 
   // Persist to IndexedDB, with a compact localStorage backup for instant reloads.
@@ -1086,6 +1104,9 @@ export function WarRoom() {
       "Wipe the whole War Room chat? This can't be undone. What Kaleb and Irony remember about you stays."
     );
     if (!ok) return;
+    // Anything Jed said since the last memory update is remembered before the wipe.
+    const unsaved = pendingMemoryTurns();
+    if (unsaved.some((turn) => turn.role === "user")) updateMemory(unsaved);
     setMessages([]);
     window.localStorage.removeItem(STORAGE_KEY);
     await clearPersistedMessages().catch(() => undefined);

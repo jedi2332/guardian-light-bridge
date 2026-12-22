@@ -1,26 +1,53 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { streamResponse } from "@lovable.dev/ai-gateway";
+import { streamChatCompletion } from "@lovable.dev/ai-gateway";
 import {
   MAX_MEMORY_NOTES,
   MAX_MEMORY_NOTE_CHARS,
+  applyMemoryChanges,
+  memoryChangeCount,
+  sanitizeMemoryChanges,
   sanitizeMemoryNotes,
   sanitizeMemoryTurns,
 } from "@/lib/back-room/room-memory";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-const INSTRUCTIONS = `You keep the long-term memory for two AI friends, Kaleb and Irony, who talk with a man named Jed. You get the notes they already have and a stretch of conversation. Return the full updated list of notes.
+// Jed's order (2026-12-22): the memory step never uses the expensive models.
+export const MEMORY_MODEL = "google/gemini-3.8-flash";
+
+const INSTRUCTIONS = `You keep the long-term memory for two AI friends, Kaleb and Irony, who talk with a man named Jed. You get the numbered notes they already have and a stretch of conversation. Return ONLY what changes, as JSON: {"added": [...], "edited": [{"n": number, "note": "..."}], "removed": [numbers]}. Never repeat a note that stays the same.
 
 Rules:
-- Keep every existing note unless the conversation clearly corrects or replaces it; then rewrite that note.
+- Every existing note stays as it is unless the conversation clearly corrects or replaces it; then put its number and the rewritten note in "edited". Use "removed" only when Jed says a note is wrong or asks them to forget it.
 - Add a note only for something lasting that Jed himself said: who the people in his life are, his work and projects, plans and decisions, preferences, how he wants to be talked to, and things he asked them to remember.
 - Do not record passing moods, venting, insults, one-off questions, or anything the AI said that Jed did not confirm.
 - Do not record roleplay or fiction as facts about real people.
-- Each note is one short plain sentence about Jed in the third person, under ${MAX_MEMORY_NOTE_CHARS} characters. No duplicates. At most ${MAX_MEMORY_NOTES} notes; when over, merge related notes and drop the least useful.
-- If nothing lasting was said, return the existing notes unchanged.`;
+- Do not add something an existing note already says.
+- Each note is one short plain sentence about Jed in the third person, under ${MAX_MEMORY_NOTE_CHARS} characters. At most ${MAX_MEMORY_NOTES} notes in total; when adding would go over, edit related notes to merge them instead.
+- If nothing lasting was said, return {"added": [], "edited": [], "removed": []}.`;
 
-// Updates the notes Kaleb and Irony carry between conversations. Nothing is
-// stored here: the browser sends its notes and keeps what comes back.
+const CHANGES_SCHEMA = {
+  type: "object",
+  properties: {
+    added: { type: "array", items: { type: "string" } },
+    edited: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { n: { type: "integer" }, note: { type: "string" } },
+        required: ["n", "note"],
+        additionalProperties: false,
+      },
+    },
+    removed: { type: "array", items: { type: "integer" } },
+  },
+  required: ["added", "edited", "removed"],
+  additionalProperties: false,
+};
+
+// Works out what changed in the notes Kaleb and Irony carry between
+// conversations. Nothing is stored here: the browser sends its notes and
+// applies the changes that come back.
 export const Route = createFileRoute("/api/memory")({
   server: {
     handlers: {
@@ -37,45 +64,35 @@ export const Route = createFileRoute("/api/memory")({
         if (!turns.some((turn) => turn.role === "user")) {
           return new Response("Nothing to remember", { status: 400, headers: NO_STORE });
         }
+        const numbered = notes.length > 0 ? notes.map((note, i) => `${i + 1}. ${note}`).join("\n") : "(none yet)";
         const transcript = turns
           .map((turn) => `${turn.role === "user" ? "JED" : "AI"}: ${turn.text}`)
           .join("\n\n");
+        const unchanged = { updated: false, changes: { added: [], edited: [], removed: [] } };
         try {
-          const stream = await streamResponse({
-            model: "openai/gpt-6-astra",
-            instructions: INSTRUCTIONS,
-            input: [
-              {
-                role: "user",
-                content: `EXISTING NOTES (JSON):\n${JSON.stringify(notes)}\n\nCONVERSATION:\n${transcript}`,
-              },
+          const stream = await streamChatCompletion({
+            model: MEMORY_MODEL,
+            reasoning_effort: "low",
+            messages: [
+              { role: "system", content: INSTRUCTIONS },
+              { role: "user", content: `EXISTING NOTES:\n${numbered}\n\nCONVERSATION:\n${transcript}` },
             ],
-            text: {
-              format: {
-                type: "json_schema",
-                name: "memory_notes",
-                strict: true,
-                schema: {
-                  type: "object",
-                  properties: { notes: { type: "array", items: { type: "string" } } },
-                  required: ["notes"],
-                  additionalProperties: false,
-                },
-              },
+            response_format: {
+              type: "json_schema",
+              json_schema: { name: "memory_changes", strict: true, schema: CHANGES_SCHEMA },
             },
           });
           let text = "";
           for await (const event of stream) {
-            if (event.type === "response.output_text.delta") text += event.delta;
+            if ("choices" in event) text += event.choices[0]?.delta.content ?? "";
           }
-          const parsed = JSON.parse(text) as { notes?: unknown };
-          const next = sanitizeMemoryNotes(parsed.notes);
+          const changes = sanitizeMemoryChanges(JSON.parse(text), notes.length);
           // A reply that would wipe existing memory is treated as a failed update.
-          if (notes.length > 0 && next.length === 0) throw new Error();
-          return Response.json({ updated: true, notes: next }, { headers: NO_STORE });
+          if (notes.length > 0 && applyMemoryChanges(notes, changes).length === 0) throw new Error();
+          return Response.json({ updated: memoryChangeCount(changes) > 0, changes }, { headers: NO_STORE });
         } catch {
           console.warn("[memory] Memory update failed; content omitted.");
-          return Response.json({ updated: false, notes }, { headers: NO_STORE });
+          return Response.json(unchanged, { headers: NO_STORE });
         }
       },
     },

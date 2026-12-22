@@ -1,0 +1,1 @@
+- The room-memory update runs on a low-cost Flash-tier model, returns only changed notes, and is batched over several messages, never per reply, because the per-reply top-tier version cost more than the chat itself.

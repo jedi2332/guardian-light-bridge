@@ -150,3 +150,8 @@ Jed: "I want these 2 ai to have some damn memory.. it's like a meeting for the f
 - Notes live in the browser (`war-room:memory:v1`); `/api/memory` updates them after each reply and stores nothing.
 - History window raised to 30 messages.
 
+## 2026-12-22 — Memory step made cheap
+Jed: "we weren't supposed to use the most expensive ones anymore."
+- `/api/memory` now calls `google/gemini-3.8-flash` (was `openai/gpt-6-astra`) and returns only `{added, edited, removed}`; the browser applies them with `applyMemoryChanges()`. A purge of more than 3 notes in one update is ignored.
+- The room asks for an update after 5 new messages from Jed, at once when he says "remember"/"don't forget", and before Clear chat (was: after every reply). Replies are sent to the memory step trimmed to 400 characters.
+- No persona snapshot, hash or chat model changed.
