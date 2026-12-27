@@ -37,7 +37,19 @@ vi.mock("@/components/ai-elements/conversation", () => ({
 }));
 import { WarRoom } from "./war-room";
 
+const voicePlays: { audio: HTMLMediaElement; playbackRate: number }[] = [];
+
 beforeEach(() => {
+  voicePlays.length = 0;
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    if (this.src.startsWith("blob:"))
+      voicePlays.push({ audio: this, playbackRate: this.playbackRate });
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
   localStorage.clear();
   localStorage.setItem("war-room:voices-pref-version:v1", "2");
   localStorage.setItem("war-room:voices-on:v1", "1");
@@ -195,20 +207,17 @@ describe("room preservation", () => {
       ]),
     );
     localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "room-playback": "room" }));
-    vi.stubGlobal(
-      "Audio",
-      class {
-        src = "";
-        playbackRate = 1;
-        play = vi.fn(() => new Promise<void>(() => undefined));
-        pause = vi.fn();
-      },
-    );
     mp3AndLink();
     render(<WarRoom />);
     expect(screen.getByRole("button", { name: "Download room MP3" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "▶ Play the Room" }));
     await screen.findByRole("button", { name: "Stop (kaleb)" });
+    await waitFor(() => expect(voicePlays).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Download room MP3" })).toBeTruthy();
+    fireEvent.ended(voicePlays[0].audio);
+    await screen.findByRole("button", { name: "Stop (irony)" });
+    await waitFor(() => expect(voicePlays).toHaveLength(2));
+    expect(voicePlays[1].audio).toBe(voicePlays[0].audio);
     expect(screen.getByRole("button", { name: "Download room MP3" })).toBeTruthy();
   });
   it("falls back to the in-page save when the save link is unavailable", async () => {
@@ -347,19 +356,6 @@ describe("speech selection", () => {
     localStorage.setItem("war-room:message-personas:v1", JSON.stringify({ "riley-test": "kaleb" }));
     // A leftover Turbo playback preference must never accelerate audio again.
     localStorage.setItem("war-room:voice-speed:v1", "turbo");
-    const audios: Array<{ playbackRate: number; pause: ReturnType<typeof vi.fn> }> = [];
-    vi.stubGlobal(
-      "Audio",
-      class {
-        playbackRate = 1;
-        src = "";
-        play = vi.fn().mockResolvedValue(undefined);
-        pause = vi.fn();
-        constructor() {
-          audios.push(this);
-        }
-      },
-    );
     vi.mocked(fetch).mockImplementation(async (input) =>
       String(input).startsWith("/api/clip-link")
         ? new Response(
@@ -378,8 +374,8 @@ describe("speech selection", () => {
       target: { value: "riley" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
-    await waitFor(() => expect(audios).toHaveLength(1));
-    expect(audios[0].playbackRate).toBe(1);
+    await waitFor(() => expect(voicePlays).toHaveLength(1));
+    expect(voicePlays[0].playbackRate).toBe(1);
     const synthesisCalls = () =>
       vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === "/api/tts");
     expect(JSON.parse(String(synthesisCalls()[0][1]?.body))).toMatchObject({
@@ -387,12 +383,13 @@ describe("speech selection", () => {
       mode: "turbo",
       calebVoice: "riley",
     });
+    const pauseCalls = vi.mocked(HTMLMediaElement.prototype.pause).mock.calls.length;
     fireEvent.change(screen.getByRole("combobox", { name: "Speech model" }), {
       target: { value: "original" },
     });
-    expect(audios[0].pause).toHaveBeenCalled();
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(pauseCalls + 1);
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
-    await waitFor(() => expect(audios).toHaveLength(2));
+    await waitFor(() => expect(voicePlays).toHaveLength(2));
     expect(synthesisCalls()).toHaveLength(2);
     expect(JSON.parse(String(synthesisCalls()[1][1]?.body))).toMatchObject({
       mode: "original",
@@ -402,7 +399,8 @@ describe("speech selection", () => {
       target: { value: "turbo" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Hear Kaleb" }));
-    await waitFor(() => expect(audios).toHaveLength(3));
+    await waitFor(() => expect(voicePlays).toHaveLength(3));
+    expect(voicePlays.every(({ audio }) => audio === voicePlays[0].audio)).toBe(true);
     expect(synthesisCalls()).toHaveLength(2);
     expect(localStorage.getItem("war-room:caleb-voice:v1")).toBe("riley");
     expect(localStorage.getItem("war-room:voice-speed:v1")).toBe("turbo");
